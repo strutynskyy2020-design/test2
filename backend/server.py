@@ -706,35 +706,108 @@ def short_name(name: str) -> str:
     return f"{p[0]} {p[1][0]}." if len(p) > 1 else (p[0] if p else "")
 
 
+def team_key(name) -> str:
+    """'TM 7', 'тм7', 'ТМ-7' → 'ТМ7' (латинські T/M — як кириличні)."""
+    x = str(name or "").upper().replace("T", "Т").replace("M", "М")
+    return re.sub(r"[\s\-_.№#]+", "", x)
+
+
 async def dept_teams(doc):
-    """Команди з колекції teams (як у попередній версії) → 4 ігрові слоти. Якщо команд немає — створюємо 4 стандартні."""
+    """Команди з колекції teams (як у попередній версії) → 4 ігрові слоти (свої кольори й кораблі).
+    Порядок: команда з такою ж назвою, як слот (ТМ6/ТМ1/ТМ3/ТМ7, будь-яке написання) → її слот;
+    далі команди, в яких є люди (більші — першими); порожні команди слот не займають.
+    Якщо команд немає зовсім — створюємо 4 стандартні."""
     teams = [t async for t in db.teams.find({}, {"_id": 0, "id": 1, "name": 1, "color": 1, "leader_id": 1})]
     teams = [t for t in teams if t.get("id")]
     if not teams:
         teams = [{"id": str(uuid.uuid4()), "name": n, "description": "", "color": c, "department": "", "leader_id": None, "created_at": now_iso()} for _, n, c in SLOTS]
         await db.teams.insert_many([dict(t) for t in teams])
-    slots = dict((doc or {}).get("slots") or {})
-    ids = {t["id"] for t in teams}
-    changed = False
-    for k in [k for k in slots if k not in ids]:
-        slots.pop(k)
-        changed = True
-    by_name = {n: s for s, n, _ in SLOTS}
-    for t in sorted(teams, key=lambda x: str(x.get("name") or "")):
-        if t["id"] in slots:
+    counts = {}
+    async for g in users.aggregate([{"$match": {"team_id": {"$ne": None}, "disabled": {"$ne": True}}}, {"$group": {"_id": "$team_id", "n": {"$sum": 1}}}]):
+        counts[g["_id"]] = g["n"]
+    for t in teams:
+        if t.get("leader_id"):
+            counts[t["id"]] = counts.get(t["id"], 0) + 1
+    prev = dict((doc or {}).get("slots") or {})
+    by_key = {team_key(n): sl for sl, n, _ in SLOTS}
+    order = [sl for sl, _, _ in SLOTS]
+    slots, used = {}, set()
+    # 1) назва збігається зі слотом
+    for t in teams:
+        sl = by_key.get(team_key(t.get("name")))
+        if sl and sl not in used:
+            slots[t["id"]] = sl
+            used.add(sl)
+    # 2) уже мали слот і в них є люди — лишаємо той самий
+    for t in sorted(teams, key=lambda x: -counts.get(x["id"], 0)):
+        sl = prev.get(t["id"])
+        if t["id"] not in slots and sl in order and sl not in used and counts.get(t["id"], 0) > 0:
+            slots[t["id"]] = sl
+            used.add(sl)
+    # 3) решта команд з людьми — у вільні слоти
+    for t in sorted(teams, key=lambda x: (-counts.get(x["id"], 0), str(x.get("name") or ""))):
+        if t["id"] in slots or counts.get(t["id"], 0) <= 0:
             continue
-        free = [s for s, _, _ in SLOTS if s not in slots.values()]
+        free = [sl for sl in order if sl not in used]
         if not free:
             break
-        pref = by_name.get(str(t.get("name") or "").strip())
-        slots[t["id"]] = pref if pref in free else free[0]
-        changed = True
-    if changed:
+        slots[t["id"]] = free[0]
+        used.add(free[0])
+    # 4) людей ще ніде немає (новий відділ) — команди за назвою
+    if not any(counts.get(t["id"], 0) for t in teams):
+        for t in sorted(teams, key=lambda x: str(x.get("name") or "")):
+            free = [sl for sl in order if sl not in used]
+            if t["id"] in slots or not free:
+                continue
+            slots[t["id"]] = free[0]
+            used.add(free[0])
+    if slots != prev:
         await dept.update_one({"_id": "main"}, {"$set": {"slots": slots}}, upsert=True)
     out = [{"slot": slots[t["id"]], "id": t["id"], "name": t.get("name") or "", "color": t.get("color") or ""} for t in teams if t["id"] in slots]
-    order = [s for s, _, _ in SLOTS]
     out.sort(key=lambda x: order.index(x["slot"]))
     return teams, out, slots
+
+
+def legacy_balance(v) -> int:
+    try:
+        return max(0, int(float(str(v)))) if v is not None and not isinstance(v, bool) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def new_op() -> dict:
+    return {"coins": 0, "reserved": 0, "pts": 0, "allPts": 0, "earned": 0, "issues": 0, "worked": 0, "streak": 0, "best": 0, "hist": []}
+
+
+def migrate_legacy(ctx) -> bool:
+    """Бали зі старої версії ÷10 (7563 → 756) — один раз на людину, щойно вона є в складі відділу.
+    Позначка data.legacy[uid]; старий balance у users не змінюється."""
+    data = ctx["data"]
+    if not data:
+        return False
+    legacy = data.setdefault("legacy", {})
+    ops = data.setdefault("ops", {})
+    changed = False
+    for p in ctx["roster"]:
+        uid = p["uid"]
+        if uid not in ops:
+            ops[uid] = new_op()
+            changed = True
+        if uid in legacy:
+            continue
+        bal = int(p.get("legacy") or 0)
+        to = bal // 10
+        legacy[uid] = {"from": bal, "to": to, "date": data.get("date")}
+        changed = True
+        if to <= 0:
+            continue
+        ops[uid]["coins"] = int(ops[uid].get("coins") or 0) + to
+        data.setdefault("journal", []).insert(0, {"id": "j" + secrets.token_hex(4), "at": ms(), "date": data.get("date"), "by": "Система", "byRole": "admin",
+                                                  "kind": "coins", "icon": "🎉", "text": f"Перенесено зі старої версії: {p['name']} {bal} → {to} Point",
+                                                  "reason": "Нова версія гри", "opId": uid})
+        del data["journal"][300:]
+        add_mail(data, uid, "🎉", f"Нова версія гри! Ваші {bal} балів перенесено як {to} Point. Заробляйте далі у звичайному темпі.", "Бали перенесено", "wallet")
+    return changed
 
 
 def person_kind(u: dict, leaders: set, slots: dict) -> str:
@@ -758,7 +831,7 @@ async def dept_people(teams, slots):
         kind = person_kind(u, leaders, slots)
         team = slots.get(u.get("team_id")) or slots.get(led.get(u["id"]))
         people.append({"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind, "team": team,
-                       "legacy": int(u.get("balance") or 0) if isinstance(u.get("balance"), (int, float)) else 0})
+                       "legacy": legacy_balance(u.get("balance"))})
     people.sort(key=lambda p: p["name"])
     # Гравці: оператори з командою + керівники й адміни з командою (staff — грають, але не в рейтингах і стрічці)
     roster = [dict({"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]}, **({"staff": True} if p["kind"] != "operator" else {}))
@@ -805,6 +878,14 @@ async def get_dept(request: Request):
     ctx = await dept_context(r[0])
     doc = ctx["doc"]
     version = (doc or {}).get("version", 0) if doc and doc.get("blob") else 0
+    if doc and doc.get("blob") and migrate_legacy(ctx):
+        text = json.dumps(ctx["data"], ensure_ascii=False, separators=(",", ":"))
+        t = now()
+        d = await dept.find_one_and_update({"_id": "main", "version": version},
+                                           {"$set": {"blob": gz(text), "bytes": len(text), "updated_at": t}, "$inc": {"version": 1}},
+                                           return_document=ReturnDocument.AFTER, projection={"version": 1})
+        if d:   # інакше хтось записав раніше — перенесемо при наступному запиті
+            return Response(content=dept_body(ctx, d["version"], t, text), media_type="application/json")
     since = request.query_params.get("since")
     if since is not None and since.isdigit() and int(since) == version and version > 0:
         return Response(content=dept_body(ctx, version, doc.get("updated_at"), '"same"'), media_type="application/json")
@@ -1112,7 +1193,8 @@ async def admin_dept(request: Request):
     doc = await dept.find_one({"_id": "main"}, {"slots": 1})
     teams, tl, slots = await dept_teams(doc)
     people, _, _ = await dept_people(teams, slots)
-    return {"teams": tl, "people": {p["uid"]: {"kind": p["kind"], "team": p["team"]} for p in people}}
+    hidden = [t.get("name") or "" for t in teams if t["id"] not in slots]
+    return {"teams": tl, "hidden": hidden, "people": {p["uid"]: {"kind": p["kind"], "team": p["team"]} for p in people}}
 
 
 @api.patch("/admin/users/{user_id}/dept")

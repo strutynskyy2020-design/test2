@@ -564,7 +564,7 @@
     if (!C.isPhantom() && st.role === 'manager' && !C.roleOf('me')) { st.role = 'operator'; C.emit('role', { role: 'operator' }); }
     if (writer) {
       C.catchUp(dept.today, String(dept.now || '').slice(11, 16));
-      C.migrateLegacy(dept.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, legacy: r.legacy }; }));
+      // Бали зі старої версії ÷10 переносить сервер (GET /api/dept), тут — нічого, щоб не задвоїти
     }
     if (!C.isPhantom()) C.observeNew();   // і керівник, який теж грає
     C.takeMail();
@@ -594,6 +594,7 @@
           deptBase = data;
           lastSharedJson = JSON.stringify(data);
           if (merged) { overlay(data); C.emit('change'); if (C.refreshView) C.refreshView(); }
+          if (r.version === 1) setTimeout(function () { refreshDept(true); }, 400); // новий відділ: сервер одразу перенесе старі бали
           if (fails) { fails = 0; updateSyncLabel(); }
           return;
         } catch (e) {
@@ -878,6 +879,7 @@
         '<p class="cl-hint cl-hint-left">' + users.length + ' ' + V.plural(users.length, 'акаунт', 'акаунти', 'акаунтів') + ' · ' + admins + ' ' + V.plural(admins, 'адмін', 'адміни', 'адмінів') +
           (pend ? ' · <b class="cl-pend-n">' + pend + ' ' + V.plural(pend, 'заявка чекає', 'заявки чекають', 'заявок чекають') + ' підтвердження</b>' : '') +
           '. Забув пароль — видайте тимчасовий: після входу людина задасть свій.</p>' +
+          (dinfo.hidden && dinfo.hidden.length ? '<p class="cl-note">У грі до 4 команд, тож ці команди зі старої версії поза грою: ' + esc(dinfo.hidden.join(', ')) + '. Перенесіть людей у команди гри.</p>' : '') +
         users.map(function (u, i) {
           return '<button class="cl-urow' + (u.disabled ? ' is-off' : '') + '" type="button" data-i="' + i + '">' +
             '<span class="cl-uava" aria-hidden="true">' + esc((u.name || u.email).charAt(0).toUpperCase()) + '</span>' +
