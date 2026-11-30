@@ -194,6 +194,8 @@
     fixed_dayoff: { id: 'fixed_dayoff', icon: '📅', title: 'Місяць без змін вихідного дня', kind: 'schedule', desc: 'Увесь наступний місяць ваш вихідний не переносять.' },
     no_late:      { id: 'no_late', icon: '🌙', title: 'Місяць без змін до 20:00', kind: 'schedule', desc: 'Увесь наступний місяць — без пізніх змін до 20:00.' },
     title:        { id: 'title', icon: '🏆', title: 'Звання «Команда місяця»', kind: 'status' },
+    meeting:      { id: 'meeting', icon: '🎉', title: 'Зустріч групи', kind: 'team', desc: 'Зустріч усієї команди — час і формат погоджує керівник.' },
+    points:       { id: 'points', icon: '💰', title: 'Бали (Point)', kind: 'points' },   // нагорода експедиції: Point одразу, без запиту
   };
 
   /* ---------- Маршрут експедиції (спільний для всіх команд) ----------
@@ -204,12 +206,12 @@
        (модуль міста зобов'язаний мати будівлі з цими id) */
   const CHECKPOINTS = [
     { id: 'orbit',   name: 'Орбіта',          icon: '🌍', pct: 0,   reward: null, unlocks: ['house', 'garden', 'cafe'] },
-    { id: 'moon',    name: 'Місяць',          icon: '🌙', pct: 15,  reward: { prize: 'break10', scope: 'all', text: '+10 хв до перерви кожному' }, unlocks: ['workshop', 'park'] },
-    { id: 'alpha',   name: 'Станція Альфа',   icon: '🛰️', pct: 30,  reward: { prize: 'break15', scope: 'all', text: '+15 хв до перерви кожному' }, unlocks: ['market'] },
-    { id: 'mars',    name: 'Марс',            icon: '🔴', pct: 47,  reward: { prize: 'exchange', scope: 'top3', text: 'Обмін досвідом для 3 найкращих команди' }, unlocks: ['greenhouse'] },
-    { id: 'belt',    name: 'Пояс астероїдів', icon: '☄️', pct: 70,  reward: { prize: 'break20', scope: 'all', text: '+20 хв до перерви кожному' }, unlocks: ['mine'] },
-    { id: 'jupiter', name: 'Юпітер',          icon: '🪐', pct: 85,  reward: { prize: 'break30', scope: 'all', text: '+30 хв до перерви кожному' }, unlocks: ['observatory'] },
-    { id: 'saturn',  name: 'Сатурн',          icon: '💫', pct: 100, reward: { prize: 'title', scope: 'all', text: 'Звання «Команда місяця» і Монумент сезону в кожному місті' }, unlocks: ['monument'] },
+    { id: 'moon',    name: 'Місяць',          icon: '🌙', pct: 15,  reward: { prize: 'points', amount: 50, scope: 'all', text: '+50 Point кожному' }, unlocks: ['workshop', 'park'] },
+    { id: 'alpha',   name: 'Станція Альфа',   icon: '🛰️', pct: 30,  reward: { prize: 'points', amount: 100, scope: 'all', text: '+100 Point кожному' }, unlocks: ['market'] },
+    { id: 'mars',    name: 'Марс',            icon: '🔴', pct: 47,  reward: { prize: 'points', amount: 150, scope: 'all', text: '+150 Point кожному' }, unlocks: ['greenhouse'] },
+    { id: 'belt',    name: 'Пояс астероїдів', icon: '☄️', pct: 70,  reward: { prize: 'break15', scope: 'all', text: '+15 хв до перерви кожному' }, unlocks: ['mine'] },
+    { id: 'jupiter', name: 'Юпітер',          icon: '🪐', pct: 85,  reward: { prize: 'points', amount: 300, scope: 'all', text: '+300 Point кожному' }, unlocks: ['observatory'] },
+    { id: 'saturn',  name: 'Сатурн',          icon: '💫', pct: 100, reward: { prize: 'meeting', scope: 'team', text: 'Зустріч групи' }, unlocks: ['monument'] },
   ];
 
   /* ---------- Події ---------- */
@@ -672,17 +674,47 @@
       const reward = rewardFor(teamId, cp);
       addFeed(cp.icon, team.icon + ' ' + team.name + ' досягли: ' + cp.name + (reward ? ' → ' + reward.text : ''), { team: teamId, kind: 'checkpoint', act: 'Команда долетіла до «' + cp.name + '»', val: cp.pct + '%' });
       if (teamId === MY_TEAM) inboxAdd(cp.icon, 'Команда долетіла до «' + cp.name + '»' + (reward ? ': ' + reward.text : ''), { title: 'Експедиція', go: 'expedition' });
-      if (teamId === MY_TEAM && reward) grantTeamReward(cp, reward);
+      if (reward && (teamId === MY_TEAM || DEPT)) grantTeamReward(cp, reward, teamId);
       if (currentSummary && teamId === MY_TEAM) currentSummary.checkpoints.push({ cp: cp, reward: reward });
       emit('checkpoint', { teamId: teamId, cp: cp, reward: reward, date: S.date, season: S.season });
     });
   }
-  function grantTeamReward(cp, reward) {
+  function grantTeamReward(cp, reward, teamId) {
+    teamId = teamId || MY_TEAM;
     const prize = PRIZES[reward.prize];
     if (!prize || prize.kind === 'status') return;
-    let members = teamMembers(MY_TEAM);
-    if (reward.scope === 'top3') members = teamRankingOps(MY_TEAM).slice(0, 3).map(function (r) { return r.op; });
-    members.forEach(function (op) { requestPrize(op.id, reward.prize, { source: 'team', note: 'Нагорода команди: ' + cp.name, silent: true }); });
+    const team = TEAMS.find(function (t) { return t.id === teamId; }) || { name: '' };
+    let members = teamMembers(teamId);
+    if (reward.scope === 'top3') members = teamRankingOps(teamId).slice(0, 3).map(function (r) { return r.op; });
+    // Бали — одразу на рахунок (у рейтинг сезону не йдуть, як і бонус керівника)
+    if (prize.kind === 'points') {
+      const n = Math.max(0, Math.round(reward.amount || 0));
+      if (!n) return;
+      members.forEach(function (op) {
+        const st = S.ops[op.id];
+        if (!st) return;
+        st.coins += n;
+        st.earned = (st.earned || 0) + n;
+        if (op.id !== 'me') notifyOp(op.id, cp.icon, 'Команда долетіла до «' + cp.name + '»: +' + V.fmt(n) + ' Point', { title: 'Нагорода експедиції', go: 'wallet' });
+        if (op.id === 'me') emit('coins', { opId: 'me', delta: n, reason: 'Нагорода експедиції: ' + cp.name });
+      });
+      journal({ kind: 'coins', icon: cp.icon, text: team.name + ': нагорода «' + cp.name + '» +' + V.fmt(n) + ' Point × ' + members.length, reason: 'Експедиція' });
+      emit('change');
+      return;
+    }
+    // Зустріч групи — один запит на всю команду (погоджує керівник)
+    if (prize.kind === 'team') {
+      const lead = teamRankingOps(teamId)[0];
+      const op = lead ? lead.op : members[0];
+      if (op) requestPrize(op.id, reward.prize, { source: 'team', note: team.name + ': ' + cp.name + ' — для всієї команди', silent: true });
+      members.forEach(function (m) { if (m.id !== 'me') notifyOp(m.id, cp.icon, 'Команда долетіла до «' + cp.name + '»: ' + prize.title + '! Запит — у керівника.', { title: 'Нагорода експедиції', go: 'expedition' }); });
+      emit('requests');
+      return;
+    }
+    members.forEach(function (op) {
+      requestPrize(op.id, reward.prize, { source: 'team', note: 'Нагорода команди: ' + cp.name, silent: true });
+      if (op.id !== 'me') notifyOp(op.id, cp.icon, 'Команда долетіла до «' + cp.name + '»: ' + (reward.text || prize.title) + '. Запит — у керівника.', { title: 'Нагорода експедиції', go: 'prizes' });
+    });
     emit('requests');
   }
   // Додатковий бонус команді (події експедиції тощо). Перевіряє чекпоінти.
@@ -1594,7 +1626,9 @@
   }
 
   /* ---------- Налаштування ядра ---------- */
-  const PRIZE_OPTS = ['none'].concat(Object.keys(PRIZES));
+  // У звичайних списках призів «бали» не показуємо — вони лише для нагород експедиції
+  const PRIZE_OPTS = ['none'].concat(Object.keys(PRIZES).filter(function (id) { return id !== 'points'; }));
+  const EXP_REWARD_OPTS = ['none', 'points', 'meeting'].concat(Object.keys(PRIZES).filter(function (id) { return id !== 'points' && id !== 'meeting'; }));
   function prizeOpts(list) { return list.map(function (id) { return [id, id === 'none' ? 'Без нагороди' : PRIZES[id].title]; }); }
   const BREAK_OPTS = prizeOpts(['none', 'break10', 'break15', 'break20', 'break30', 'break45', 'break60']);
   const TIME_OPTS = (function () {
@@ -1603,10 +1637,12 @@
     return out;
   })();
   const DEF_CP = CHECKPOINTS.map(function (c) { return { id: c.id, pct: c.pct, reward: c.reward ? Object.assign({}, c.reward) : null }; });
-  function rewardText(prizeId, scope, cpId) {
+  function rewardText(prizeId, scope, cpId, amount) {
     const p = PRIZES[prizeId];
     if (!p) return '';
     const who = scope === 'top3' ? '3 найкращим команди' : 'кожному';
+    if (p.kind === 'points') return '+' + V.fmt(amount || 0) + ' Point ' + who;
+    if (p.kind === 'team') return p.title;
     if (p.minutes) return '+' + p.minutes + ' хв до перерви ' + who;
     if (p.kind === 'status') return p.title + (cpId === 'saturn' ? ' і Монумент сезону в кожному місті' : '');
     return p.title + ' — ' + who;
@@ -1664,8 +1700,9 @@
         return { key: 'exp.cp.' + c.id, label: c.icon + ' ' + c.name, short: c.name, type: 'int', def: c.pct, min: 1, max: 150, step: 1, unit: '%' };
       }) },
       { title: 'Нагороди планет', fold: true, fields: CHECKPOINTS.filter(function (c) { return c.pct > 0; }).reduce(function (a, c) {
-        a.push({ key: 'exp.rw.' + c.id, label: c.icon + ' ' + c.name, short: 'Нагорода «' + c.name + '»', type: 'prize', def: c.reward ? c.reward.prize : 'none', options: prizeOpts(PRIZE_OPTS) });
-        a.push({ key: 'exp.sc.' + c.id, label: 'Кому', short: 'Кому («' + c.name + '»)', type: 'select', def: c.reward ? c.reward.scope : 'all', options: [['all', 'Кожному'], ['top3', 'Топ-3 команди']] });
+        a.push({ key: 'exp.rw.' + c.id, label: c.icon + ' ' + c.name, short: 'Нагорода «' + c.name + '»', type: 'prize', def: c.reward ? c.reward.prize : 'none', options: prizeOpts(EXP_REWARD_OPTS) });
+        a.push({ key: 'exp.pts.' + c.id, label: 'Скільки балів', short: 'Бали («' + c.name + '»)', hint: 'якщо нагорода — «Бали (Point)»', type: 'int', def: c.reward && c.reward.amount ? c.reward.amount : 100, min: 5, max: 5000, step: 5, unit: 'Point' });
+        a.push({ key: 'exp.sc.' + c.id, label: 'Кому', short: 'Кому («' + c.name + '»)', hint: 'для «Зустріч групи» — уся команда', type: 'select', def: c.reward && c.reward.scope !== 'team' ? c.reward.scope : 'all', options: [['all', 'Кожному'], ['top3', 'Топ-3 команди']] });
         return a;
       }, []) },
     ],
@@ -1686,10 +1723,10 @@
         if (cp.pct === 0 && cp.id === 'orbit') return;
         const d = DEF_CP.find(function (x) { return x.id === cp.id; });
         cp.pct = c('exp.cp.' + cp.id);
-        const pr = c('exp.rw.' + cp.id), sc = c('exp.sc.' + cp.id);
-        if (pr === 'none') cp.reward = null;
-        else if (d.reward && d.reward.prize === pr && d.reward.scope === sc) cp.reward = Object.assign({}, d.reward);
-        else cp.reward = { prize: pr, scope: sc, text: rewardText(pr, sc, cp.id) };
+        const pr = c('exp.rw.' + cp.id), sc = c('exp.sc.' + cp.id), amt = c('exp.pts.' + cp.id);
+        const kind = PRIZES[pr] ? PRIZES[pr].kind : '';
+        if (pr === 'none' || !PRIZES[pr]) cp.reward = null;
+        else cp.reward = { prize: pr, scope: kind === 'team' ? 'team' : sc, amount: kind === 'points' ? amt : undefined, text: rewardText(pr, sc, cp.id, amt) };
       });
     },
   });
@@ -1814,7 +1851,7 @@
     const done = S.teams[MY_TEAM].passed.filter(function (id) { return id !== 'orbit'; });
     done.forEach(function (id, i) {
       const cp = CHECKPOINTS.find(function (c) { return c.id === id; });
-      if (!cp.reward || PRIZES[cp.reward.prize].kind === 'status' || cp.reward.scope !== 'all') return;
+      if (!cp.reward || ['status', 'points', 'team'].indexOf(PRIZES[cp.reward.prize].kind) >= 0 || cp.reward.scope !== 'all') return;
       const req = requestPrize('me', cp.reward.prize, { source: 'team', note: 'Нагорода команди: ' + cp.name, silent: true });
       req.date = addDays(START_DATE, -6 + i * 3);
       if (i < done.length - 1) { req.status = 'approved'; req.resolvedDate = addDays(req.date, 1); }

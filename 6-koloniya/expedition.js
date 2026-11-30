@@ -229,6 +229,8 @@
     if (p && p.kind === 'break') return '+' + p.minutes + ' хв';
     if (p && p.kind === 'exchange') return 'обмін досвідом';
     if (p && p.kind === 'status') return 'звання';
+    if (p && p.kind === 'points') return '+' + (r.amount || 0) + ' Point';
+    if (p && p.kind === 'team') return 'зустріч групи';
     return r.text || (p ? p.title : '');
   }
   // Один рядок — для героя, банера й шторки
@@ -239,6 +241,8 @@
     if (p && p.kind === 'break') return '+' + p.minutes + ' хв перерви ' + who;
     if (p && p.kind === 'exchange') return 'Обмін досвідом ' + who;
     if (p && p.kind === 'status') return p.title;
+    if (p && p.kind === 'points') return '+' + (r.amount || 0) + ' Point ' + who;
+    if (p && p.kind === 'team') return 'Зустріч групи — для всієї команди';
     return r.text || (p ? p.title : '');
   }
   function rewardIcon(r) { const p = prizeOf(r); return p ? p.icon : '🎁'; }
