@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -643,6 +644,504 @@ async def admin_delete(user_id: str, request: Request):
     await sessions.delete_many({"user_id": u["id"]})
     await states.delete_one({"_id": u["id"]})
     return Response(status_code=204)
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Спільний відділ
+#   Один спільний стан гри (колекція koloniya_dept, _id 'main') + склад із акаунтів і команд (users, teams).
+#   GET  /api/dept           → склад, команди, «я», чи можу я записувати, спільний стан (data)
+#   PUT  /api/dept           → лише керівники / адміни / заступники: повний спільний стан з версією (409 — новіша)
+#   POST /api/dept/act       → дії операторів, які сервер перевіряє сам: spend, gift, income, request, bid, buy
+#   POST /api/admin/dept     → адмін: команда й роль людини у відділі
+# ────────────────────────────────────────────────────────────────────────
+from zoneinfo import ZoneInfo
+
+dept = db.koloniya_dept
+SLOTS = [("sokoly", "ТМ6", "#f59e0b"), ("vovky", "ТМ1", "#38bdf8"), ("vedmedi", "ТМ3", "#22c55e"), ("tyhry", "ТМ7", "#ec4899")]
+KINDS = ("operator", "manager", "admin", "none")
+WRITER_ROLES = ("deputy", "manager", "admin")
+try:
+    KYIV = ZoneInfo("Europe/Kyiv")
+except Exception:  # старі бази часових поясів
+    KYIV = ZoneInfo("Europe/Kiev")
+
+PRIZES = {
+    "break10": ("☕", "+10 хв до перерви"), "break15": ("🍵", "+15 хв до перерви"), "break20": ("🧃", "+20 хв до перерви"),
+    "break30": ("🛋️", "+30 хв до перерви"), "break45": ("🌤️", "+45 хв до перерви"), "break60": ("🏝️", "+60 хв до перерви"),
+    "exchange": ("🤝", "Обмін досвідом з іншим оператором"), "fixed_dayoff": ("📅", "Місяць без змін вихідного дня"),
+    "no_late": ("🌙", "Місяць без змін до 20:00"), "title": ("🏆", "Звання «Команда місяця»"),
+}
+CFG_DEF = {
+    "gifts.on": True, "gifts.min": 10, "gifts.day": 100, "gifts.month": 300, "gifts.team": False,
+    "city.cap": 100, "schedule.close": "18:30",
+    "auc.stepPct": 10, "auc.stepMin": 20, "auc.buyWeek": 1, "auc.buy.break10": 300, "auc.buy.break15": 420,
+    "auc.accEff": 100, "auc.accDays": 5, "auc.elite": 10,
+}
+
+
+def kyiv_now():
+    return datetime.now(KYIV)
+
+
+def cfgv(data, key):
+    c = data.get("cfg") or {}
+    return c[key] if key in c else CFG_DEF.get(key)
+
+
+def gz(text: str) -> Binary:
+    z = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+    return Binary(z.compress(text.encode("utf-8")) + z.flush())
+
+
+def ungz(blob) -> str:
+    return zlib.decompress(bytes(blob), 16 + zlib.MAX_WBITS).decode("utf-8")
+
+
+def ms() -> int:
+    return int(time.time() * 1000)
+
+
+def short_name(name: str) -> str:
+    p = str(name or "").split()
+    return f"{p[0]} {p[1][0]}." if len(p) > 1 else (p[0] if p else "")
+
+
+async def dept_teams(doc):
+    """Команди з колекції teams (як у попередній версії) → 4 ігрові слоти. Якщо команд немає — створюємо 4 стандартні."""
+    teams = [t async for t in db.teams.find({}, {"_id": 0, "id": 1, "name": 1, "color": 1, "leader_id": 1})]
+    teams = [t for t in teams if t.get("id")]
+    if not teams:
+        teams = [{"id": str(uuid.uuid4()), "name": n, "description": "", "color": c, "department": "", "leader_id": None, "created_at": now_iso()} for _, n, c in SLOTS]
+        await db.teams.insert_many([dict(t) for t in teams])
+    slots = dict((doc or {}).get("slots") or {})
+    ids = {t["id"] for t in teams}
+    changed = False
+    for k in [k for k in slots if k not in ids]:
+        slots.pop(k)
+        changed = True
+    by_name = {n: s for s, n, _ in SLOTS}
+    for t in sorted(teams, key=lambda x: str(x.get("name") or "")):
+        if t["id"] in slots:
+            continue
+        free = [s for s, _, _ in SLOTS if s not in slots.values()]
+        if not free:
+            break
+        pref = by_name.get(str(t.get("name") or "").strip())
+        slots[t["id"]] = pref if pref in free else free[0]
+        changed = True
+    if changed:
+        await dept.update_one({"_id": "main"}, {"$set": {"slots": slots}}, upsert=True)
+    out = [{"slot": slots[t["id"]], "id": t["id"], "name": t.get("name") or "", "color": t.get("color") or ""} for t in teams if t["id"] in slots]
+    order = [s for s, _, _ in SLOTS]
+    out.sort(key=lambda x: order.index(x["slot"]))
+    return teams, out, slots
+
+
+def person_kind(u: dict, leaders: set, slots: dict) -> str:
+    k = u.get("koloniya_kind")
+    if k in KINDS:
+        return k
+    if is_admin(u):
+        return "admin"
+    if u.get("is_team_leader") or u.get("id") in leaders:
+        return "manager"
+    return "operator" if slots.get(u.get("team_id")) else "none"
+
+
+async def dept_people(teams, slots):
+    leaders = {t.get("leader_id") for t in teams if t.get("leader_id")}
+    led = {t.get("leader_id"): t["id"] for t in teams if t.get("leader_id")}
+    proj = {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1, "team_id": 1, "is_team_leader": 1, "koloniya_kind": 1,
+            "balance": 1, "approved": 1, "disabled": 1, "created_at": 1}
+    people = []
+    async for u in users.find({"id": {"$exists": True}, "approved": {"$ne": False}, "disabled": {"$ne": True}}, proj):
+        kind = person_kind(u, leaders, slots)
+        team = slots.get(u.get("team_id")) or slots.get(led.get(u["id"]))
+        people.append({"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind, "team": team,
+                       "legacy": int(u.get("balance") or 0) if isinstance(u.get("balance"), (int, float)) else 0})
+    people.sort(key=lambda p: p["name"])
+    roster = [{"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]} for p in people if p["kind"] == "operator" and p["team"]]
+    staff = [{"uid": p["uid"], "name": p["name"], "kind": p["kind"], "team": p["team"]} for p in people if p["kind"] in ("manager", "admin")]
+    return people, roster, staff
+
+
+def can_write(u: dict, kind: str, data, today: str) -> bool:
+    if kind in ("manager", "admin") or is_admin(u):
+        return True
+    r = ((data or {}).get("roles") or {}).get(u["id"])
+    return bool(r and r.get("role") in WRITER_ROLES and (not r.get("until") or r["until"] >= today))
+
+
+async def dept_context(u: dict):
+    doc = await dept.find_one({"_id": "main"})
+    teams, tl, slots = await dept_teams(doc)
+    people, roster, staff = await dept_people(teams, slots)
+    mep = next((p for p in people if p["uid"] == u["id"]), None)
+    kind = mep["kind"] if mep else ("admin" if is_admin(u) else "none")
+    data = json.loads(ungz(doc["blob"])) if doc and doc.get("blob") else None
+    now = kyiv_now()
+    today = now.strftime("%Y-%m-%d")
+    me = {"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind,
+          "team": mep["team"] if mep else None, "operator": kind == "operator" and bool(mep and mep["team"])}
+    return {"doc": doc, "data": data, "teams": tl, "roster": roster, "staff": staff, "me": me, "today": today,
+            "hm": now.strftime("%H:%M"), "writer": can_write(u, kind, data, today)}
+
+
+def dept_body(ctx, version, updated, data_text) -> str:
+    meta = {"version": version, "updatedAt": iso(updated), "today": ctx["today"], "now": kyiv_now().isoformat(),
+            "me": ctx["me"], "writer": ctx["writer"], "teams": ctx["teams"], "roster": ctx["roster"], "staff": ctx["staff"]}
+    head = json.dumps(meta, ensure_ascii=False)
+    return head[:-1] + ',"data":' + data_text + "}"
+
+
+@api.get("/dept")
+async def get_dept(request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    ctx = await dept_context(r[0])
+    doc = ctx["doc"]
+    version = (doc or {}).get("version", 0) if doc and doc.get("blob") else 0
+    since = request.query_params.get("since")
+    if since is not None and since.isdigit() and int(since) == version and version > 0:
+        return Response(content=dept_body(ctx, version, doc.get("updated_at"), '"same"'), media_type="application/json")
+    text = ungz(doc["blob"]) if doc and doc.get("blob") else "null"
+    return Response(content=dept_body(ctx, version, (doc or {}).get("updated_at"), text), media_type="application/json")
+
+
+@api.put("/dept")
+async def put_dept(request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    u = r[0]
+    try:
+        b = await read_json(request, MAX_STATE_BYTES + 1024)
+    except ValueError as e:
+        return body_error(e)
+    data = b.get("data") if isinstance(b, dict) else None
+    if not isinstance(data, dict) or not isinstance(data.get("ops"), dict):
+        return fail(400, "bad_state", "Немає даних відділу")
+    ctx = await dept_context(u)
+    if not ctx["writer"]:
+        return fail(403, "forbidden", "Записувати дані відділу можуть керівники й адміни")
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(text.encode("utf-8")) > MAX_STATE_BYTES:
+        return fail(413, "too_big", "Завеликий обсяг даних")
+    t = now()
+    fields = {"blob": gz(text), "bytes": len(text), "updated_at": t, "by": u["id"]}
+    base = b.get("version")
+    base = base if isinstance(base, int) and not isinstance(base, bool) and base >= 0 else -1
+    if base == 0:
+        res = await dept.update_one({"_id": "main", "blob": {"$exists": False}}, {"$set": {**fields, "version": 1}}, upsert=False)
+        if res.modified_count:
+            return {"version": 1, "updatedAt": iso(t)}
+        try:
+            await dept.insert_one({"_id": "main", "version": 1, **fields})
+            return {"version": 1, "updatedAt": iso(t)}
+        except DuplicateKeyError:
+            pass
+    elif base > 0:
+        d = await dept.find_one_and_update({"_id": "main", "version": base}, {"$set": fields, "$inc": {"version": 1}},
+                                           return_document=ReturnDocument.AFTER, projection={"version": 1})
+        if d:
+            return {"version": d["version"], "updatedAt": iso(t)}
+    cur = await dept.find_one({"_id": "main"}, {"version": 1})
+    return fail(409, "conflict", "Дані відділу щойно змінили", version=(cur or {}).get("version", 0))
+
+
+# ── Дії операторів ──
+def week_start(d: str) -> str:
+    x = datetime.strptime(d, "%Y-%m-%d")
+    return (x - timedelta(days=x.weekday())).strftime("%Y-%m-%d")
+
+
+def ranking(data, roster_ids):
+    ops = data.get("ops") or {}
+    ids = [i for i in roster_ids if i in ops]
+    ids.sort(key=lambda i: (-(ops[i].get("pts") or 0), i))
+    return ids
+
+
+def elite_ids(data, roster_ids):
+    top = int(cfgv(data, "auc.elite") or 10)
+    season = data.get("season")
+    entered = len([d for d in (data.get("days") or {}) if d[:7] == season])
+    seasons = data.get("seasons") or []
+    if entered < 3 and seasons:
+        return (seasons[-1].get("top") or [])[:top]
+    return ranking(data, roster_ids)[:top]
+
+
+def access_ok(data, uid):
+    n = int(cfgv(data, "auc.accDays") or 5)
+    need = (cfgv(data, "auc.accEff") or 100) / 100
+    h = ((data.get("ops") or {}).get(uid) or {}).get("hist") or []
+    h = h[-n:]
+    avg = sum(x.get("eff") or 0 for x in h) / len(h) if h else 0
+    return len(h) >= 3 and avg >= need
+
+
+def reserve_map(auction):
+    need = {}
+    for lot in auction.get("lots") or []:
+        if lot.get("count") and lot.get("leader"):
+            need[lot["leader"]] = need.get(lot["leader"], 0) + int(lot.get("price") or 0)
+    return need
+
+
+def sync_reserved(data):
+    need = reserve_map(((data.get("modules") or {}).get("auction")) or {})
+    for oid, st in (data.get("ops") or {}).items():
+        st["reserved"] = need.get(oid, 0)
+
+
+def add_mail(data, uid, icon, text, title="", go=None):
+    box = data.setdefault("mail", {}).setdefault(uid, [])
+    box.insert(0, {"id": "m" + secrets.token_hex(4), "icon": icon, "text": text, "title": title, "go": go, "date": data.get("date"), "at": ms()})
+    del box[30:]
+
+
+def add_feed(data, icon, text, **kw):
+    feed = data.setdefault("feed", [])
+    feed.insert(0, {"id": "f" + secrets.token_hex(4), "icon": icon, "text": text, "date": data.get("date"), "at": ms(), "team": kw.get("team"),
+                    "kind": kw.get("kind", "info"), "opId": kw.get("opId"), "act": kw.get("act"), "val": kw.get("val"), "title": kw.get("title")})
+    del feed[80:]
+
+
+def add_request(data, uid, prize, source, note):
+    icon, title = PRIZES.get(prize, ("🎁", prize))
+    req = {"id": "r" + secrets.token_hex(4), "opId": uid, "prizeId": prize, "title": title, "icon": icon, "source": source,
+           "note": str(note or "")[:120], "status": "pending", "date": data.get("date"), "at": ms()}
+    reqs = data.setdefault("requests", [])
+    reqs.insert(0, req)
+    del reqs[200:]
+    return req
+
+
+def apply_act(data, uid, b, ctx):
+    """Змінює data (id — справжні). Повертає текст помилки або None."""
+    ops = data.get("ops") or {}
+    st = ops.get(uid)
+    names = {p["uid"]: p for p in ctx["roster"]}
+    if st is None or uid not in names:
+        return "Вас ще немає у складі відділу"
+    me = names[uid]
+    t = b.get("type")
+    avail = int(st.get("coins") or 0) - int(st.get("reserved") or 0)
+
+    def amount_of(key="amount", lo=1, hi=100000):
+        v = b.get(key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
+
+    if t == "spend":
+        n = amount_of()
+        if n is None:
+            return "Некоректна сума"
+        if avail < n:
+            return "Не вистачає вільних Point"
+        st["coins"] -= n
+        return None
+
+    if t == "income":
+        day = (data.get("days") or {}).get(str(b.get("date") or ""))
+        e = day and (day.get("entries") or {}).get(uid)
+        n = amount_of(lo=0)
+        if not e or n is None:
+            return "Немає результату за цей день"
+        paid = data.setdefault("cityPaid", {}).setdefault(uid, [])
+        if b["date"] in paid:
+            return None
+        cap = round((e.get("coins") or 0) * (cfgv(data, "city.cap") or 100) / 100) if (e.get("eff") or 0) >= 1 else 0
+        n = min(n, cap)
+        paid.append(b["date"])
+        del paid[:-20]
+        st["coins"] = int(st.get("coins") or 0) + n
+        st["earned"] = int(st.get("earned") or 0) + n
+        return None
+
+    if t == "gift":
+        to = str(b.get("to") or "")
+        n = amount_of()
+        note = re.sub(r"\s+", " ", str(b.get("note") or "")).strip()[:60]
+        if not cfgv(data, "gifts.on"):
+            return "Подарунки вимкнено"
+        if to not in names or to not in ops:
+            return "Немає такого оператора"
+        if to == uid:
+            return "Собі дарувати не можна"
+        if cfgv(data, "gifts.team") and names[to]["team"] != me["team"]:
+            return "Дарувати можна лише своїй команді"
+        if n is None or n < int(cfgv(data, "gifts.min")):
+            return f"Мінімум — {cfgv(data, 'gifts.min')} Point"
+        gifts = data.setdefault("gifts", [])
+        sent = sum(g.get("amount", 0) for g in gifts if not g.get("undone") and g.get("from") == uid and g.get("date") == data.get("date"))
+        got = sum(g.get("amount", 0) for g in gifts if not g.get("undone") and g.get("to") == to and str(g.get("date", ""))[:7] == data.get("season"))
+        if sent + n > int(cfgv(data, "gifts.day")):
+            return f"Сьогодні можна подарувати ще {max(0, int(cfgv(data, 'gifts.day')) - sent)} Point"
+        if got + n > int(cfgv(data, "gifts.month")):
+            return f"{short_name(names[to]['name'])} може отримати цього місяця ще {max(0, int(cfgv(data, 'gifts.month')) - got)} Point"
+        if avail < n:
+            return "Не вистачає вільних Point"
+        st["coins"] -= n
+        ops[to]["coins"] = int(ops[to].get("coins") or 0) + n
+        g = {"id": "g" + secrets.token_hex(4), "from": uid, "to": to, "amount": n, "note": note, "date": data.get("date"), "at": ms()}
+        gifts.insert(0, g)
+        del gifts[300:]
+        fs, ts = short_name(me["name"]), short_name(names[to]["name"])
+        data.setdefault("journal", []).insert(0, {"id": "j" + secrets.token_hex(4), "at": ms(), "date": data.get("date"), "by": me["name"], "byRole": "operator",
+                                                  "kind": "gift", "icon": "🎁", "text": f"{me['name']} → {names[to]['name']}: {n} Point", "reason": note,
+                                                  "undo": {"type": "gift", "gid": g["id"]}})
+        del data["journal"][300:]
+        add_feed(data, "🎁", f"{fs} → {ts}: подарунок {n} Point" + (f" · «{note}»" if note else ""), team=me["team"], kind="gift", opId=uid,
+                 act=f"Подарунок для {ts}" + (f" · «{note}»" if note else ""), val=f"+{n}")
+        add_mail(data, to, "🎁", f"{fs} дарує вам {n} Point" + (f": «{note}»" if note else ""), "Подарунок", "wallet")
+        return None
+
+    if t == "request":
+        prize, source = str(b.get("prize") or ""), str(b.get("source") or "")
+        if prize not in PRIZES or prize == "title" or source not in ("city", "team", "shop"):
+            return "Цей приз так запросити не можна"
+        today_n = len([q for q in data.get("requests") or [] if q.get("opId") == uid and q.get("date") == data.get("date") and q.get("source") == source])
+        if today_n >= 3:
+            return "Забагато запитів за сьогодні"
+        add_request(data, uid, prize, source, b.get("note"))
+        return None
+
+    auction = data.setdefault("modules", {}).setdefault("auction", {})
+    roster_ids = list(names.keys())
+    if t == "bid":
+        lot = next((l for l in auction.get("lots") or [] if l.get("id") == b.get("lot")), None)
+        if not lot:
+            return "Цей лот уже закрито"
+        close = str(cfgv(data, "schedule.close") or "18:30")
+        if lot.get("closeDate", "") < ctx["today"] or (lot.get("closeDate") == ctx["today"] and ctx["hm"] >= close):
+            return f"Лот закрився о {close}"
+        if lot.get("elite"):
+            if uid not in elite_ids(data, roster_ids):
+                return f"Елітні лоти — лише для топ-{cfgv(data, 'auc.elite')} сезону"
+        elif not access_ok(data, uid):
+            return f"Ставки — від {cfgv(data, 'auc.accEff')}% за {cfgv(data, 'auc.accDays')} змін"
+        if lot.get("count") and lot.get("leader") == uid:
+            return "Ви вже лідируєте на цьому лоті"
+        price = int(lot.get("price") or 0)
+        step = max(int(cfgv(data, "auc.stepMin")), math.ceil(price * int(cfgv(data, "auc.stepPct")) / 100 / 10) * 10)
+        mn = price + step if lot.get("count") else int(lot.get("start") or price)
+        n = amount_of()
+        if n is None or n < mn:
+            return f"Мінімальна ставка — {mn} Point"
+        free = int(st.get("coins") or 0) - reserve_map(auction).get(uid, 0)
+        if n > free:
+            return f"Не вистачає Point: потрібно {n}"
+        prev = lot.get("leader") if lot.get("count") else None
+        lot["price"], lot["leader"], lot["count"] = n, uid, int(lot.get("count") or 0) + 1
+        lot.setdefault("bids", []).append({"who": uid, "amount": n, "date": ctx["today"], "at": ms()})
+        del lot["bids"][:-40]
+        sync_reserved(data)
+        if prev and prev != uid:
+            title = PRIZES.get(lot.get("prize"), ("", lot.get("prize")))[1]
+            add_mail(data, prev, "💔", f"Вас перебили на «{title}» — тепер {n} Point", "Аукціон", "auction")
+        return None
+
+    if t == "buy":
+        prize = str(b.get("prize") or "")
+        week = int(cfgv(data, "auc.buyWeek") or 0)
+        price = cfgv(data, "auc.buy." + prize) if prize in ("break10", "break15") else None
+        if not price or week <= 0:
+            return "Немає такого призу"
+        if not access_ok(data, uid):
+            return f"Купувати можна з результатом ≥ {cfgv(data, 'auc.accEff')}% за {cfgv(data, 'auc.accDays')} змін"
+        buys = auction.setdefault("buys", [])
+        wk = week_start(ctx["today"])
+        if len([x for x in buys if x.get("who") == uid and x.get("prize") == prize and not x.get("refunded") and week_start(x.get("date") or ctx["today"]) == wk]) >= week:
+            return "Цього тижня вже куплено"
+        if avail < int(price):
+            return f"Не вистачає Point: потрібно {price}"
+        st["coins"] -= int(price)
+        req = add_request(data, uid, prize, "auction", f"Аукціон · Купити зараз · {price} Point")
+        buys.insert(0, {"id": "B" + secrets.token_hex(4), "prize": prize, "price": int(price), "date": ctx["today"], "reqId": req["id"], "refunded": False, "who": uid})
+        del buys[60:]
+        return None
+
+    return "Невідома дія"
+
+
+@api.post("/dept/act")
+async def dept_act(request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    u = r[0]
+    key = "act:" + u["id"]
+    if not allow(key, 120, 60):
+        return too_many(key)
+    try:
+        b = await read_json(request) or {}
+    except ValueError as e:
+        return body_error(e)
+    if not isinstance(b, dict):
+        return fail(400, "bad_json", "Некоректний запит")
+    for _ in range(6):
+        ctx = await dept_context(u)
+        doc, data = ctx["doc"], ctx["data"]
+        if not data:
+            return fail(409, "not_started", "Відділ ще не запущено")
+        err = apply_act(data, u["id"], b, ctx)
+        if err:
+            return fail(400, "rejected", err)
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        t = now()
+        d = await dept.find_one_and_update({"_id": "main", "version": doc["version"]},
+                                           {"$set": {"blob": gz(text), "bytes": len(text), "updated_at": t, "by": u["id"]}, "$inc": {"version": 1}},
+                                           return_document=ReturnDocument.AFTER, projection={"version": 1})
+        if d:
+            return Response(content=dept_body(ctx, d["version"], t, text), media_type="application/json")
+        await asyncio.sleep(0.05)
+    return fail(409, "busy", "Сервер зайнятий — спробуйте ще раз")
+
+
+# ── Адмін: команда й роль у відділі ──
+@api.get("/admin/dept")
+async def admin_dept(request: Request):
+    r = await current_admin(request)
+    if isinstance(r, Response):
+        return r
+    doc = await dept.find_one({"_id": "main"}, {"slots": 1})
+    teams, tl, slots = await dept_teams(doc)
+    people, _, _ = await dept_people(teams, slots)
+    return {"teams": tl, "people": {p["uid"]: {"kind": p["kind"], "team": p["team"]} for p in people}}
+
+
+@api.patch("/admin/users/{user_id}/dept")
+async def admin_set_dept(user_id: str, request: Request):
+    r = await current_admin(request)
+    if isinstance(r, Response):
+        return r
+    try:
+        b = await read_json(request) or {}
+    except ValueError as e:
+        return body_error(e)
+    u = await target(user_id)
+    if not u:
+        return fail(404, "not_found", "Акаунт не знайдено")
+    upd = {}
+    if "kind" in b:
+        if b["kind"] not in KINDS:
+            return fail(400, "bad_kind", "Невідома роль у відділі")
+        upd["koloniya_kind"] = b["kind"]
+    if "team" in b:
+        doc = await dept.find_one({"_id": "main"}, {"slots": 1})
+        _, tl, _ = await dept_teams(doc)
+        team = next((t for t in tl if t["slot"] == b["team"]), None)
+        if b["team"] and not team:
+            return fail(400, "bad_team", "Немає такої команди")
+        upd["team_id"] = team["id"] if team else None
+    if not upd:
+        return fail(400, "nothing", "Нічого змінювати")
+    if u["id"] == r[0]["id"] and upd.get("koloniya_kind") not in (None, "admin") and is_admin(u):
+        return fail(400, "self", "Свою роль адміна змінює інший адмін")
+    await users.update_one({"id": u["id"]}, {"$set": upd})
+    return {"ok": True}
 
 
 @api.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

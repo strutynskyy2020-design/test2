@@ -270,3 +270,11 @@ body.k-app:not(:has(.modal-overlay)):has(.k-view:not([hidden]) .mg-bar) .toast-w
 @media (prefers-reduced-motion: reduce) {
   .mg-status i, .mg-done.is-new .mg-pc-ico, .mg-inp.is-bump, .mg-bar.is-shake, .mg-bar.is-flash .mg-bar-info { animation: none; }
 }
+
+/* Спільний відділ: команду внесено, чекаємо інших */
+.mg-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 20px 16px; }
+.mg-wait-ico { font-size: 34px; line-height: 1; }
+.mg-wait b { font-family: var(--font-display); font-size: 17px; }
+.mg-wait p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.45; }
+.mg-wait-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.mg-team-pick { flex-wrap: wrap; }

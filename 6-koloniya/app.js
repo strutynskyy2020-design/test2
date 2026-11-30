@@ -86,7 +86,7 @@ window.Colony.ready(function () {
       header.className = 'k-header';
       header.innerHTML = '<div class="k-logo-box"><div class="k-logo">VPDK <b>BONUS</b><small>2.0</small></div>' +
         '<span class="k-actor" title="Ваші права в кабінеті">' + esc(r ? C.ROLE_NAMES[r] : '') + '</span></div>' + bell +
-        '<button class="k-icon-btn" type="button" data-act="demo" aria-label="Демо: дата і наступний день">' + pic('calendar', I('calendar')) + '</button>' + role;
+        (C.isDept() ? '' : '<button class="k-icon-btn" type="button" data-act="demo" aria-label="Демо: дата і наступний день">' + pic('calendar', I('calendar')) + '</button>') + role;
     } else {
       const me = C.me();
       header.className = 'k-header kl-hud';
@@ -391,6 +391,8 @@ window.Colony.ready(function () {
 
   /* ---------- Гаманець ---------- */
   // «Point згорять …» — за N днів до кінця сезону (налаштування адміна)
+  // Разовий виняток: наприкінці цього сезону Point не згорають (Colony.state.keepCoinsFor)
+  function keepCoins() { return !!C.state.keepCoinsFor && C.state.keepCoinsFor === C.state.season; }
   function burnInfo() {
     const rs = C.seasonReset();
     const warn = C.cfg('season.warn');
@@ -400,7 +402,7 @@ window.Colony.ready(function () {
   }
   function burnNote() {
     const b = burnInfo();
-    return b ? '<div class="kl-burn-note">🔥 Сезон завершиться <b>' + esc(b.when) + '</b>. Невитрачені Point згорять, місто й експедиція почнуться з нуля.</div>' : '';
+    return b ? '<div class="kl-burn-note">🔥 Сезон завершиться <b>' + esc(b.when) + '</b>. ' + (keepCoins() ? 'Point цього разу збережуться (виняток на честь нової версії гри); бали сезону, місто й експедиція почнуться з нуля.' : 'Невитрачені Point згорять, місто й експедиція почнуться з нуля.') + '</div>' : '';
   }
   function openWallet() {
     const st = C.opState('me');
@@ -516,7 +518,7 @@ window.Colony.ready(function () {
       cta = '<button class="g-play g-play-pulse kl-cta" type="button" data-act="summary">' + I('gift') + '<span>Забрати нагороду<small>+' + V.fmt(ps.mine.coins) + ' Point · результат за ' + shortDate(ps.date) + '</small></span></button>';
     } else if (!rec) {
       cta = C.isHoliday(y) ? '<div class="kl-wait-card"><span class="kl-wait-ico">' + pic('holiday', '🎉') + '</span><div><b>Святковий день ' + shortDate(y) + '</b><small>Даних не буде — серія не згорає</small></div></div>' : '<div class="kl-wait-card"><span class="kl-wait-ico">' + pic('hourglass', '⏳') + '</span><div><b>Чекаємо результат за ' + shortDate(y) + '</b><small>Керівник вносить дані з ' + esc(C.cfg('schedule.from')) + ' до ' + esc(C.cfg('schedule.to')) + '</small></div>' +
-        '<button class="k-btn k-btn-soft k-btn-sm" type="button" data-act="auto">⚡ Демо</button></div>';
+        (C.isDept() ? '' : '<button class="k-btn k-btn-soft k-btn-sm" type="button" data-act="auto">⚡ Демо</button>') + '</div>';
     } else cta = '';
 
     // Смуга статистики
@@ -703,7 +705,7 @@ window.Colony.ready(function () {
     if (!b) return '';
     const bal = C.available('me');
     return '<button class="kl-burn" type="button" data-go="auction"><span class="kl-burn-ico" aria-hidden="true">' + pic('fire', '🔥') + '</span>' +
-      '<span class="kl-burn-txt"><b>Сезон завершиться ' + esc(b.when) + '</b><small>' + (bal > 0 ? 'Витратьте ' + V.fmt(bal) + ' Point — потім усе з нуля' : 'Point, місто й експедиція почнуться з нуля') + '</small></span>' +
+      '<span class="kl-burn-txt"><b>Сезон завершиться ' + esc(b.when) + '</b><small>' + (keepCoins() ? 'Point збережуться — виняток на честь нової версії гри' : bal > 0 ? 'Витратьте ' + V.fmt(bal) + ' Point — потім усе з нуля' : 'Point, місто й експедиція почнуться з нуля') + '</small></span>' +
       '<span class="kl-burn-go">' + (bal > 0 ? 'Витратити' : 'Аукціон') + '</span></button>';
   }
   function sideBtn(tab, icon, label, pip) {
@@ -890,7 +892,7 @@ window.Colony.ready(function () {
           '<li>Дані за вчора керівник вносить щодня з ' + esc(C.cfg('schedule.from')) + ' до ' + esc(C.cfg('schedule.to')) + '.</li>' +
         '</ul></details>' +
         (C.cloud ? C.cloud.profileHtml() : '') +
-        '<div class="kl-set-links">' + protoLink() + '<a class="k-link k-link-muted" href="assets/index.html">' + I('sparkle', 16) + ' Картинки гри</a><button class="k-link kl-danger" type="button" data-act="reset">' + I('refresh', 16) + ' Скинути демо</button></div>' +
+        '<div class="kl-set-links">' + protoLink() + '<a class="k-link k-link-muted" href="assets/index.html">' + I('sparkle', 16) + ' Картинки гри</a>' + (C.isDept() ? '' : '<button class="k-link kl-danger" type="button" data-act="reset">' + I('refresh', 16) + ' Скинути демо</button>') + '</div>' +
       '</div></div>';
 
     el.querySelectorAll('.kl-ptabs [data-tab]').forEach(function (b) { b.onclick = function () { shell.ptab = b.dataset.tab; C.save(); renderProfile(); }; });
@@ -910,7 +912,8 @@ window.Colony.ready(function () {
     };
     const ins = el.querySelector('[data-act="install"]');
     if (ins) ins.onclick = function () { U.install(); };
-    el.querySelector('[data-act="reset"]').onclick = function () { V.confirm('Скинути демо?', 'Увесь прогрес буде видалено.', 'Скинути').then(function (ok) { if (ok) C.reset(); }); };
+    const rs = el.querySelector('[data-act="reset"]');
+    if (rs) rs.onclick = function () { V.confirm('Скинути демо?', 'Увесь прогрес буде видалено.', 'Скинути').then(function (ok) { if (ok) C.reset(); }); };
     if (C.cloud) C.cloud.bindProfile(el);
   }
 
@@ -1057,10 +1060,19 @@ window.Colony.ready(function () {
   const initial = location.hash.slice(1) || (C.role() === 'manager' ? 'manager' : 'home');
   openTab(initial);
   if (C.role() === 'operator') setTimeout(maybeShowPending, 300);
-  if (boot.fresh) setTimeout(function () { V.toast('👋 Демо: ранок вівторка. Керівник ще не вніс дані за понеділок.'); }, 1600);
+  if (boot.fresh && !C.isDept()) setTimeout(function () { V.toast('👋 Демо: ранок вівторка. Керівник ще не вніс дані за понеділок.'); }, 1600);
 
   // Публічні хелпери оболонки для модулів
   C.openTab = openTab;
+  C.maybeShowPending = maybeShowPending;
+  // Спільний відділ: дані оновились з сервера — перемалювати шапку, меню й відкритий розділ
+  C.refreshView = function () {
+    renderHeader(true);
+    renderTabbar();
+    const v = C.views.find(function (x) { return x.id === active; });
+    if (v && !canOpen(v)) { openTab(C.role() === 'manager' ? 'manager' : 'home'); return; }
+    if (v && v.show) { try { v.show(); } catch (e) { console.error(e); } }
+  };
   C.notifyEntered = afterEntered;
   C.openWallet = openWallet;
   C.openFeed = openFeed;

@@ -2855,7 +2855,7 @@
       if (amt > 0) {
         st.incomeTotal += amt;
         st.lastIncome = { date: date, amt: amt, per: per, seen: false };
-        C.addCoins('me', amt, 'Дохід міста');
+        if (C.cityIncome) C.cityIncome(date, amt); else C.addCoins('me', amt, 'Дохід міста');
         C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — учора ' + C.pct(mine.eff) + '.' +
           (entry.capped ? ' Це ліміт: місто дає не більше, ніж ви заробили самі.' : '') });
       } else {
@@ -2902,7 +2902,16 @@
   C.on('day:changed', function () { if (!st) return; placing = null; scheduleRender(); });
 
   // Кінець сезону: нагорода за стадію міста → місто з нуля (назва й архів лишаються)
-  C.on('season:end', function (e) {
+  C.on('season:end', onSeasonEnd);
+  C.on('season:start', function () { if (st) st.seasonKey = C.state.season; });
+  // Спільний відділ: сезон завершили на пристрої керівника — моє місто скидається, щойно я це побачу
+  function checkSeason() {
+    if (!st || !C.state || !C.isDept || !C.isDept() || (C.cloud && C.cloud.isWriter && C.cloud.isWriter())) return;
+    if (!st.seasonKey) { st.seasonKey = C.state.season; return; }
+    if (st.seasonKey !== C.state.season) { onSeasonEnd({ season: { season: st.seasonKey } }); st.seasonKey = C.state.season; save(); }
+  }
+  C.on('change', checkSeason);
+  function onSeasonEnd(e) {
     if (!st) return;
     const info = myInfo();
     const season = e && e.season;
@@ -2926,7 +2935,7 @@
     placing = null;
     save();
     scheduleRender();
-  });
+  }
 
   /* ==========================================================
      НАЛАШТУВАННЯ АДМІНА: ціни, дохід, ліміти, перерви, стадії, відкриття будівель
@@ -3009,6 +3018,7 @@
     init: function (ctx) {
       st = normalize(C.mod('city', defaults));
       C.state.modules.city = st;
+      checkSeason();
       // будівлі, які експедиція вже відкрила
       passedList().forEach(function (id) {
         const cp = C.CHECKPOINTS.find(function (c) { return c.id === id; });

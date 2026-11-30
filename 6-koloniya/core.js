@@ -111,7 +111,7 @@
     { id: 'vedmedi', name: 'ТМ3', icon: '🐻', color: 'var(--team-vedmedi)', hex: '#22c55e', mod: 0.94 },
     { id: 'tyhry',   name: 'ТМ7', icon: '🐯', color: 'var(--team-tyhry)',   hex: '#ec4899', mod: 0.98 },
   ];
-  const MY_TEAM = 'sokoly';
+  let MY_TEAM = 'sokoly';          // у спільному відділі — команда того, хто увійшов (Colony.useDept)
   const TEAM_SIZES = { sokoly: 14, vovky: 13, vedmedi: 15, tyhry: 12 };
 
   /* ---------- Оператори (54, генеруються детерміновано) ---------- */
@@ -145,6 +145,43 @@
   })();
   const OP_BY_ID = {};
   OPERATORS.forEach(function (o) { OP_BY_ID[o.id] = o; });
+
+  /* ---------- Спільний відділ (онлайн, див. cloud.js) ----------
+     У демо оператори генеруються. У спільному відділі склад, команди і «я» приходять із сервера.
+     Мій оператор завжди має id 'me' (cloud.js міняє справжній id ↔ 'me' на межі з сервером).
+     Керівник/адмін без операторського запису — «фантом» 'me': є в OP_BY_ID і S.ops, але не в OPERATORS.
+     Дії операторів, що змінюють спільні Point (покупки, подарунки, ставки, дохід міста), сервер перевіряє
+     сам (Colony.setOpHook), а повний спільний стан записують лише керівники й адміни. */
+  let DEPT = null;
+  let opHook = null;
+  function hashStr(x) { let h = 0; x = String(x); for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return Math.abs(h); }
+  function setMyTeam(t) { if (t && TEAMS.some(function (x) { return x.id === t; })) MY_TEAM = t; }
+  function shortOf(name) { const p = String(name || '').trim().split(/\s+/); return p[1] ? p[0] + ' ' + p[1][0] + '.' : p[0]; }
+  function useDept(d) {
+    DEPT = d;
+    const keep = d.teams.map(function (t) { return t.slot; });
+    for (let i = TEAMS.length - 1; i >= 0; i--) if (keep.indexOf(TEAMS[i].id) < 0) TEAMS.splice(i, 1);
+    TEAMS.forEach(function (t) { const x = d.teams.find(function (y) { return y.slot === t.id; }); if (x && x.name) t.name = x.name; });
+    if (d.me && d.me.team) setMyTeam(d.me.team);
+    if (!TEAMS.some(function (t) { return t.id === MY_TEAM; }) && TEAMS[0]) MY_TEAM = TEAMS[0].id;
+    OPERATORS.length = 0;
+    Object.keys(OP_BY_ID).forEach(function (k) { delete OP_BY_ID[k]; });
+    d.roster.forEach(function (r) {
+      const name = String(r.name || '').trim() || 'Оператор';
+      const o = { id: r.id, name: name, first: name.split(/\s+/)[0], short: shortOf(name), avatar: AVATARS[hashStr(r.uid || r.id) % AVATARS.length],
+        team: r.team, baseTeam: r.team, skill: 1, isMe: r.id === 'me' };
+      OPERATORS.push(o);
+      OP_BY_ID[o.id] = o;
+    });
+    if (!OP_BY_ID.me) {
+      const nm = (d.me && d.me.name) || 'Керівник';
+      OP_BY_ID.me = { id: 'me', name: nm, first: nm.split(/\s+/)[0], short: shortOf(nm), avatar: '🧑‍💼', team: MY_TEAM, skill: 1, isMe: true, phantom: true };
+    }
+  }
+  function isDept() { return !!DEPT; }
+  function isPhantom() { return !!(OP_BY_ID.me && OP_BY_ID.me.phantom); }
+  // cloud.js: fn(type, args) — надіслати дію оператора на сервер (локально зміна вже застосована, сервер — головний)
+  function setOpHook(fn) { opHook = fn; }
 
   /* ---------- Призи (лише нематеріальні, бюджету немає) ---------- */
   const PRIZES = {
@@ -193,10 +230,10 @@
   function freshState() {
     return {
       v: 1,
-      date: START_DATE,
+      date: DEPT ? DEPT.today : START_DATE,
       phase: 'morning',
-      role: 'operator',
-      season: monthKey(START_DATE),
+      role: DEPT && isPhantom() ? 'manager' : 'operator',
+      season: monthKey(DEPT ? DEPT.today : START_DATE),
       days: {},        // date -> { date, norm, normAuto, by, at, entries: { opId: {i, eff, pts, coins, mult} | null } }
       ops: {},         // opId -> { coins, reserved, pts, allPts, issues, worked, streak, best, hist: [{d, eff, pts}] }
       teams: {},       // teamId -> { pts, bonus, passed: [cpId] }
@@ -211,7 +248,7 @@
   // Поля кабінету керівника (є і в старих збереженнях)
   function ensureFields(st) {
     if (!st.cfg || typeof st.cfg !== 'object') st.cfg = {};                 // змінені налаштування { key: value }
-    if (!st.roles || typeof st.roles !== 'object') st.roles = seedRoles();  // { opId: { role, team, until, since } }
+    if (!st.roles || typeof st.roles !== 'object') st.roles = DEPT ? {} : seedRoles();  // { opId: { role, team, until, since } }
     if (!st.actor) st.actor = 'admin';                                       // хто в кабінеті: 'admin' (демо) | 'me'
     if (!Array.isArray(st.journal)) st.journal = [];                         // журнал ручних змін
     if (!st.roster || typeof st.roster !== 'object') st.roster = {};
@@ -229,6 +266,10 @@
     if (!Array.isArray(st.missed)) st.missed = [];                           // пропущені (не внесені) дні
     if (st.seasonEndPending === undefined) st.seasonEndPending = null;       // дата останнього дня, якщо скидання сьогодні
     if (st.pendingRecap === undefined) st.pendingRecap = null;               // «Твій сезон» — показати оператору
+    if (!st.mail || typeof st.mail !== 'object') st.mail = {};               // спільний відділ: сповіщення іншим { opId: [..] }
+    if (!st.personal || typeof st.personal !== 'object') st.personal = {};   // спільний відділ: мої позначки (що вже бачив)
+    if (!st.teamDays || typeof st.teamDays !== 'object') st.teamDays = {};   // спільний відділ: внесене командами { date: { team: {...} } }
+    if (!st.legacy || typeof st.legacy !== 'object') st.legacy = {};         // перенесення балів зі старої версії { opId: {from, to} }
   }
   // Демо: одна колега вже має роль заступника в ТМ6
   function seedRoles() {
@@ -243,6 +284,7 @@
       if (st.ops[o.id].earned == null) st.ops[o.id].earned = st.ops[o.id].allPts || 0;
     });
     TEAMS.forEach(function (t) { if (!st.teams[t.id]) st.teams[t.id] = { pts: 0, bonus: 0, passed: ['orbit'] }; });
+    if (DEPT && isPhantom() && !st.ops.me) st.ops.me = { coins: 0, reserved: 0, pts: 0, allPts: 0, earned: 0, issues: 0, worked: 0, streak: 0, best: 0, hist: [], phantom: true };
   }
   let resetting = false; // після «Скинути демо» нічого більше не зберігаємо (модулі можуть зберігати на pagehide)
   const saveHooks = [], resetHooks = [];
@@ -272,6 +314,7 @@
   function works(op, date) { return V.rng('work-' + op.id + '-' + date)() < (op.isMe ? 0.8 : ECON.WORK_PROB); }
   // null = вихідний; число = кількість видач
   function genIssues(op, date) {
+    if (DEPT) return null;
     const o = typeof op === 'string' ? OP_BY_ID[op] : op;
     if (!works(o, date) || absenceOf(o.id, date)) return null;
     if (o.since && date < o.since) return null;
@@ -292,10 +335,64 @@
   }
   function rawForDay(date, overrides) {
     const raw = {};
+    const has = Object.prototype.hasOwnProperty;
+    const rec = S.days[date], td = DEPT ? S.teamDays[date] : null;
     OPERATORS.forEach(function (o) {
-      raw[o.id] = overrides && Object.prototype.hasOwnProperty.call(overrides, o.id) ? overrides[o.id] : genIssues(o, date);
+      if (overrides && has.call(overrides, o.id)) { raw[o.id] = overrides[o.id]; return; }
+      if (!DEPT) { raw[o.id] = genIssues(o, date); return; }
+      // Спільний відділ: інші команди — те, що вже внесли їхні керівники (або збережений день при виправленні)
+      const t = td && td[o.team];
+      if (t && t.values && has.call(t.values, o.id)) raw[o.id] = t.values[o.id];
+      else if (rec && rec.entries && rec.entries[o.id]) raw[o.id] = rec.entries[o.id].i;
+      else raw[o.id] = null;
     });
     return raw;
+  }
+  /* ---------- Спільний відділ: кожен керівник вносить свою команду ----------
+     Норма дня — середнє по всіх, тож Point нараховуються, коли внесли всі команди
+     (або адмін зарахував день без решти — «Зарахувати зараз»). */
+  function expectedTeams() { return TEAMS.filter(function (t) { return teamMembers(t.id).length > 0; }).map(function (t) { return t.id; }); }
+  function teamDay(date, teamId) { return ((S.teamDays || {})[date] || {})[teamId] || null; }
+  function teamDayStatus(date) {
+    const td = (S.teamDays || {})[date] || {}, rec = S.days[date];
+    return expectedTeams().map(function (id) {
+      return { team: id, done: !!td[id] || !!rec, at: td[id] ? td[id].at : rec ? rec.at : null, by: td[id] ? td[id].by : null };
+    });
+  }
+  function submitTeamDay(date, teamId, values, proj, opts) {
+    if (S.days[date]) return { error: 'Дані за цей день уже внесено' };
+    if (!can('enter')) return { error: 'Немає прав на внесення' };
+    const td = S.teamDays[date] || (S.teamDays[date] = {});
+    const v = {};
+    teamMembers(teamId).forEach(function (o) { v[o.id] = values && Object.prototype.hasOwnProperty.call(values, o.id) ? values[o.id] : null; });
+    td[teamId] = { values: v, proj: proj > 0 ? proj : 0, by: actorName(), at: Date.now() };
+    const waiting = expectedTeams().filter(function (id) { return !td[id]; });
+    if (waiting.length) {
+      journal({ kind: 'entry', icon: '📥', text: (TEAMS.find(function (t) { return t.id === teamId; }) || {}).name + ': внесено ' + fmtDate(date) + ' · чекаємо ще ' + waiting.length });
+      save(); emit('change');
+      return { waiting: waiting };
+    }
+    return applyTeamDays(date, opts);
+  }
+  function applyTeamDays(date, opts) {
+    const o = opts || {};
+    const td = S.teamDays[date] || {};
+    const all = {};
+    let proj = 0;
+    Object.keys(td).forEach(function (id) { Object.assign(all, td[id].values); if (td[id].proj > 0) proj = td[id].proj; });
+    OPERATORS.forEach(function (op) { if (!Object.prototype.hasOwnProperty.call(all, op.id)) all[op.id] = null; });
+    const late = date !== yesterday();
+    const res = enterDay(date, all, proj, { by: o.by || 'manager', late: late });
+    if (!res) return { error: late ? 'Цей день уже не можна внести (інший сезон)' : 'Дані за цей день уже внесено' };
+    delete S.teamDays[date];
+    save(); emit('change');
+    return { applied: true, summary: late ? null : res, late: late };
+  }
+  // Адмін: зарахувати день, не чекаючи решти команд (вони — «не працювали»)
+  function forceTeamDay(date) {
+    if (!can('settings')) return { error: 'Лише адмін' };
+    if (!S.teamDays[date] || !Object.keys(S.teamDays[date]).length) return { error: 'Ще жодна команда не внесла дані' };
+    return applyTeamDays(date, {});
   }
   function normOf(raw) {
     const w = Object.keys(raw).map(function (k) { return raw[k]; }).filter(function (v) { return v != null; });
@@ -458,10 +555,11 @@
     // Останній день місяця: сезон завершиться сьогодні о 18:30 (після аукціону)
     if (date === monthEnd(date) && monthKey(date) === S.season) {
       S.seasonEndPending = date; summary.seasonEnding = seasonReset();
-      inboxAdd('🔥', 'Сьогодні о ' + summary.seasonEnding.time + ' сезон завершиться: невитрачені Point згорять.', { title: 'Кінець сезону', go: 'auction' });
+      inboxAdd('🔥', 'Сьогодні о ' + summary.seasonEnding.time + ' сезон завершиться: ' + (S.keepCoinsFor === S.season ? 'Point цього разу збережуться (виняток нової версії), бали сезону — з нуля.' : 'невитрачені Point згорять.'), { title: 'Кінець сезону', go: 'auction' });
     }
-    inboxAdd(mine ? (mine.eff >= 1 ? '📈' : '📉') : '🌴', mine ? 'Результат за ' + fmtDate(date) + ': ' + pct(mine.eff) + ' · +' + V.fmt(mine.coins) + ' Point' : 'За ' + fmtDate(date) + ' — вихідний. Серія не згорає.', { title: 'Результат зміни' });
-    S.pendingSummary = summary;
+    if (DEPT) S.personal.seenDay = date > (S.personal.seenDay || '') ? date : S.personal.seenDay;
+    if (!(DEPT && isPhantom())) inboxAdd(mine ? (mine.eff >= 1 ? '📈' : '📉') : '🌴', mine ? 'Результат за ' + fmtDate(date) + ': ' + pct(mine.eff) + ' · +' + V.fmt(mine.coins) + ' Point' : 'За ' + fmtDate(date) + ' — вихідний. Серія не згорає.', { title: 'Результат зміни' });
+    S.pendingSummary = DEPT && isPhantom() ? null : summary;
     save();
     emit('change');
     return summary;
@@ -593,12 +691,18 @@
   // Списати монети. false — якщо недостатньо доступних (з урахуванням резерву).
   function spendCoins(id, n, reason) {
     if (available(id) < n) return false;
+    if (opHook && id === 'me') opHook('spend', { amount: n, reason: reason || '' });
     S.ops[id].coins -= n;
     save(); emit('coins', { opId: id, delta: -n, reason: reason }); emit('change');
     return true;
   }
   // Зарезервувати монети (ставки аукціону). Модуль аукціону сам рахує суму і передає її сюди.
   function setReserved(id, n) { S.ops[id].reserved = Math.max(0, n); save(); emit('change'); }
+  // Дохід міста за день (сервер перевіряє ліміт і що за цей день ще не платили)
+  function cityIncome(date, n) {
+    if (opHook) opHook('income', { date: date, amount: n });
+    addCoins('me', n, 'Дохід міста');
+  }
 
   /* ---------- Ручні зміни керівника ---------- */
   // Скільки Point керівник уже нарахував/списав цій людині цього місяця (сума за модулем)
@@ -626,6 +730,7 @@
     journal({ kind: 'coins', icon: delta > 0 ? '➕' : '➖', text: (delta > 0 ? 'Нараховано ' : 'Списано ') + abs + ' Point · ' + op.name, reason: reason, opId: opId, undo: { type: 'coins', opId: opId, delta: delta } });
     if (delta > 0) addFeed('🎁', op.short + ' — бонус від керівника +' + abs + ' Point · ' + reason, { team: op.team, kind: 'manual', opId: opId, act: 'Бонус від керівника · ' + reason, val: '+' + abs }); // списання не оголошуємо всім
     if (opId === 'me') notice(delta > 0 ? '🎁' : '➖', 'Керівник ' + (delta > 0 ? 'нарахував вам +' : 'списав ') + abs + ' Point: ' + reason, { title: delta > 0 ? 'Бонус від керівника' : 'Списання Point', go: 'wallet' });
+    else mailTo(opId, delta > 0 ? '🎁' : '➖', 'Керівник ' + (delta > 0 ? 'нарахував вам +' : 'списав ') + abs + ' Point: ' + reason, { title: delta > 0 ? 'Бонус від керівника' : 'Списання Point', go: 'wallet' });
     save(); emit('coins', { opId: opId, delta: delta, reason: 'Керівник: ' + reason }); emit('change');
     return { ok: true, delta: delta };
   }
@@ -686,6 +791,7 @@
     if (amount > st.dayLeft) return { ok: false, error: st.dayLeft ? 'Сьогодні можна подарувати ще ' + st.dayLeft + ' Point' : 'Ліміт на сьогодні вичерпано — ' + st.rules.day + ' Point на день' };
     if (amount > st.inLeft) return { ok: false, error: st.inLeft ? to.short + ' може отримати цього місяця ще ' + st.inLeft + ' Point' : to.short + ': ліміт подарунків цього місяця вичерпано' };
     if (available(fromId) < amount) return { ok: false, error: 'Не вистачає вільних Point' };
+    if (opHook && fromId === 'me') opHook('gift', { to: toId, amount: amount, note: note });
     S.ops[fromId].coins -= amount;
     S.ops[toId].coins += amount;
     const g = { id: 'g' + S.seq++, from: fromId, to: toId, amount: amount, note: note, date: S.date, at: Date.now() };
@@ -695,6 +801,7 @@
     addFeed('🎁', from.short + ' → ' + to.short + ': подарунок ' + V.fmt(amount) + ' Point' + (note ? ' · «' + note + '»' : ''),
       { team: from.team, kind: 'gift', opId: fromId, act: 'Подарунок для ' + to.short + (note ? ' · «' + note + '»' : ''), val: '+' + V.fmt(amount) });
     if (toId === 'me') notice('🎁', from.short + ' дарує вам ' + V.fmt(amount) + ' Point' + (note ? ': «' + note + '»' : ''), { title: 'Подарунок', go: 'wallet' });
+    else mailTo(toId, '🎁', from.short + ' дарує вам ' + V.fmt(amount) + ' Point' + (note ? ': «' + note + '»' : ''), { title: 'Подарунок', go: 'wallet' });
     emit('coins', { opId: fromId, delta: -amount, reason: 'Подарунок для ' + to.short });
     emit('coins', { opId: toId, delta: amount, reason: 'Подарунок від ' + from.short });
     emit('gift', g);
@@ -708,7 +815,7 @@
   // Демо: колеги іноді дарують Point одне одному (і «мені»)
   const GIFT_NOTES = ['Дякую за допомогу!', 'Ти молодець 💪', 'За підказку з клієнтом', 'На каву ☕', 'Так тримати!'];
   function botGifts(date) {
-    if (!giftRules().on) return;
+    if (DEPT || !giftRules().on) return;
     const r = V.rng('gifts-' + date);
     const mates = teamMembers(MY_TEAM).filter(function (o) { return !o.isMe; });
     if (!mates.length) return;
@@ -733,6 +840,29 @@
     const o = opts || {};
     S.inbox.unshift({ id: 'n' + S.seq++, icon: icon, title: o.title || '', text: text, date: S.date, at: Date.now(), read: false, go: o.go || null });
     if (S.inbox.length > 60) S.inbox.length = 60;
+  }
+  // Сповіщення конкретному операторові: собі — одразу, іншим — у спільну «пошту» (прочитає на своєму пристрої)
+  function mailTo(opId, icon, text, opts) {
+    if (!DEPT || !opId || opId === 'me') return;   // і керівникам (їх немає серед операторів)
+    const o = opts || {};
+    const box = S.mail[opId] || (S.mail[opId] = []);
+    box.unshift({ id: 'm' + S.seq++, icon: icon, text: text, title: o.title || '', go: o.go || null, date: S.date, at: Date.now() });
+    if (box.length > 30) box.length = 30;
+  }
+  function notifyOp(opId, icon, text, opts) {
+    if (opId === 'me') { if (!isPhantom()) notifyMe(icon, text, opts); return; }
+    mailTo(opId, icon, text, opts);
+  }
+  // Нові листи мені (з іншого пристрою керівника чи сервера) → у дзвіночок і тости
+  function takeMail() {
+    const box = (S.mail && S.mail.me) || [];
+    const seen = S.personal.mailAt || 0;
+    const fresh = box.filter(function (m) { return (m.at || 0) > seen; }).reverse();
+    if (!fresh.length) return 0;
+    (S.personal.mailAt ? fresh : fresh.slice(-5)).forEach(function (m) { notice(m.icon, m.text, { title: m.title, go: m.go }); });
+    S.personal.mailAt = Math.max.apply(null, box.map(function (m) { return m.at || 0; }));
+    save(); emit('inbox'); emit('change');
+    return fresh.length;
   }
   function notifyMe(icon, text, opts) {
     const o = opts || {};
@@ -813,7 +943,8 @@
       source: o.source || 'shop', note: o.note || '', status: 'pending', date: S.date, at: Date.now(),
     };
     // Запити операторів ІНШИХ команд погоджують їхні керівники (у демо — одразу), тож вони не засмічують чергу
-    if (OP_BY_ID[opId] && OP_BY_ID[opId].team !== MY_TEAM) { req.status = 'approved'; req.resolvedDate = S.date; req.auto = true; }
+    if (!DEPT && OP_BY_ID[opId] && OP_BY_ID[opId].team !== MY_TEAM) { req.status = 'approved'; req.resolvedDate = S.date; req.auto = true; }
+    if (opHook && opId === 'me') opHook('request', { prize: prizeId, source: req.source, note: req.note });
     S.requests.unshift(req);
     if (S.requests.length > 200) S.requests.length = 200;
     if (!o.silent) { save(); emit('requests'); emit('change'); }
@@ -840,7 +971,7 @@
     if (r.opId === 'me') {
       V.toast((approve ? '✅ Керівник погодив: ' : '❌ Керівник відхилив: ') + V.esc(r.title) + (r.useDate ? ' · ' + V.esc(fmtDate(r.useDate)) : ''), approve ? 'success' : 'danger');
       inboxAdd(approve ? '✅' : '❌', r.title + (approve ? (r.useDate ? ' — використати ' + fmtDate(r.useDate) : '') : (r.comment ? ' — ' + r.comment : '')), { title: approve ? 'Приз погоджено' : 'Приз відхилено', go: 'prizes' });
-    }
+    } else mailTo(r.opId, approve ? '✅' : '❌', r.title + (approve ? (r.useDate ? ' — використати ' + fmtDate(r.useDate) : '') : (r.comment ? ' — ' + r.comment : '')), { title: approve ? 'Приз погоджено' : 'Приз відхилено', go: 'prizes' });
     save(); emit('requests'); emit('change');
     return true;
   }
@@ -881,6 +1012,7 @@
   }
   // Демо: колеги з моєї команди іноді теж подають запити (щоб керівнику було що погоджувати)
   function botRequests(date) {
+    if (DEPT) return;
     const r = V.rng('botreq-' + date);
     const mates = teamMembers(MY_TEAM).filter(function (o) { return !o.isMe; });
     const n = Math.floor(r() * 3);
@@ -969,6 +1101,7 @@
   // Підсумок сезону → архів; потім ВСЕ з нуля (Point, бали, серії, експедиція; місто й аукціон — у своїх слухачах)
   function finishSeason(lastDate) {
     const results = teamRanking().map(function (r) { return { id: r.team.id, pts: r.pts, pct: r.pct, place: r.place }; });
+    const seasonPlaces = ranking();
     const top = ranking().slice(0, ECON.ELITE_TOP).map(function (r) { return r.op.id; });
     const lbMe = leaderboard('month').find(function (r) { return r.op.id === 'me'; });
     const mine = results.find(function (r) { return r.id === MY_TEAM; });
@@ -994,8 +1127,17 @@
     S.season = monthKey(addDays(lastDate, 1));
     S.seasonEndPending = null;
     TEAMS.forEach(function (t) { S.teams[t.id] = { pts: 0, bonus: 0, passed: ['orbit'] }; });
-    Object.keys(S.ops).forEach(function (id) { const s = S.ops[id]; s.coins = 0; s.reserved = 0; s.pts = 0; s.issues = 0; s.worked = 0; s.streak = 0; });
+    // Разовий виняток (нова версія гри): наприкінці сезону S.keepCoinsFor Point не обнуляються
+    const keepCoins = !!S.keepCoinsFor && S.keepCoinsFor === season.season;
+    season.keptCoins = keepCoins;
+    Object.keys(S.ops).forEach(function (id) { const s = S.ops[id]; if (!keepCoins) s.coins = 0; s.reserved = 0; s.pts = 0; s.issues = 0; s.worked = 0; s.streak = 0; });
+    if (keepCoins) S.keepCoinsFor = null;
     S.missed = [];
+    // Спільний відділ: кожен оператор дізнається про своє місце на своєму пристрої
+    if (DEPT) seasonPlaces.forEach(function (r) {
+      mailTo(r.op.id, '🏁', 'Сезон «' + season.name + '» завершено: ваше місце #' + r.place + ' · ' + V.fmt(r.pts) + ' балів. ' +
+        (keepCoins ? 'Point збережено — у новому сезоні вони ваші.' : 'Новий сезон — з нуля!'), { title: 'Новий сезон' });
+    });
     S.pendingRecap = season;
     inboxAdd('🏁', 'Сезон «' + season.name + '» завершено: ваше місце #' + season.myPlace + '. Новий сезон — з нуля!', { title: 'Новий сезон' });
     journal({ kind: 'season', icon: '🏁', text: 'Сезон «' + season.name + '» завершено: Point, бали, серії, експедицію й міста обнулено' });
@@ -1028,16 +1170,13 @@
       else if (o.skip) { if (S.missed.indexOf(y) < 0) S.missed.push(y); if (y === monthEnd(y) && monthKey(y) === S.season) S.seasonEndPending = y; }
       else return { needEntry: true };
     }
-    emit('day:end', { date: S.date });
-    // 18:30: після аукціону — кінець сезону, якщо останній день місяця вже внесено
-    let ended = null;
-    if (S.seasonEndPending) { ended = S.seasonEndPending; finishSeason(ended); }
+    const ended = closeDay();
     S.date = addDays(S.date, 1);
     S.phase = 'morning';
     S.pendingSummary = null;
     // За N днів до кінця сезону — попередження (один раз)
     const rsw = seasonReset(), warn = cfg('season.warn');
-    if (warn > 0 && !rsw.pending && rsw.days === warn) inboxAdd('🔥', 'Через ' + warn + ' ' + V.plural(warn, 'день', 'дні', 'днів') + ' сезон завершиться (' + fmtDate(rsw.date, { weekday: false }) + ' о ' + rsw.time + '). Встигніть витратити Point.', { title: 'Кінець сезону', go: 'auction' });
+    if (warn > 0 && !rsw.pending && rsw.days === warn) inboxAdd('🔥', 'Через ' + warn + ' ' + V.plural(warn, 'день', 'дні', 'днів') + ' сезон завершиться (' + fmtDate(rsw.date, { weekday: false }) + ' о ' + rsw.time + '). ' + (S.keepCoinsFor === S.season ? 'Point цього разу збережуться.' : 'Встигніть витратити Point.'), { title: 'Кінець сезону', go: 'auction' });
     // Роль «до дати» скінчилася — виходимо з кабінету
     if (S.role === 'manager' && S.actor === 'me' && !roleOf('me')) { S.role = 'operator'; S.actor = 'admin'; emit('role', { role: 'operator' }); }
     save();
@@ -1045,6 +1184,78 @@
     emit('change');
     return { ok: true, seasonEnded: !!ended };
   }
+  // 18:30: аукціон закриває лоти ('day:end'), далі — кінець сезону, якщо останній день місяця вже внесено
+  function closeDay() {
+    if (S.closedDate === S.date) return null;
+    emit('day:end', { date: S.date });
+    let ended = null;
+    if (S.seasonEndPending) { ended = S.seasonEndPending; finishSeason(ended); }
+    S.closedDate = S.date;
+    return ended;
+  }
+  // Спільний відділ (керівник / адмін): наздогнати справжній календар. nowDate — сьогодні (Київ), nowHM — 'HH:MM'
+  function catchUp(nowDate, nowHM) {
+    let changed = false, n = 0;
+    while (S.date < nowDate && n++ < 400) { nextDay({ skip: true }); changed = true; }
+    if (S.date === nowDate && nowHM >= (cfg('schedule.close') || '18:30') && S.closedDate !== S.date) {
+      closeDay(); changed = true; save(); emit('change');
+    }
+    return changed;
+  }
+  // Спільний відділ: день внесли на іншому пристрої — показати мені «Результат зміни», дохід міста тощо.
+  // Слухачі 'day:entered' отримують observed: true і не змінюють спільних даних (це вже зробив той, хто вносив).
+  function observeDay(date) {
+    const rec = S.days[date];
+    if (!rec || rec.holiday) { S.personal.seenDay = date; return null; }
+    const mine = rec.entries.me || null;
+    const p = S.personal;
+    currentSummary = {
+      date: date, norm: rec.norm, mine: mine,
+      rankBefore: p.rank || rankOf('me'), rankAfter: null, teamBefore: typeof p.teamPct === 'number' ? p.teamPct : teamPct(MY_TEAM), teamAfter: null,
+      lines: [], checkpoints: [],
+    };
+    emit('day:entered', { date: date, record: rec, mine: mine, summary: currentSummary, observed: true });
+    currentSummary.rankAfter = rankOf('me');
+    currentSummary.teamAfter = teamPct(MY_TEAM);
+    currentSummary.coinsTotal = mine ? mine.coins : 0;
+    const summary = currentSummary;
+    currentSummary = null;
+    p.seenDay = date; p.rank = summary.rankAfter; p.teamPct = summary.teamAfter;
+    inboxAdd(mine ? (mine.eff >= 1 ? '📈' : '📉') : '🌴', mine ? 'Результат за ' + fmtDate(date) + ': ' + pct(mine.eff) + ' · +' + V.fmt(mine.coins) + ' Point' : 'За ' + fmtDate(date) + ' — вихідний. Серія не згорає.', { title: 'Результат зміни' });
+    S.pendingSummary = mine ? summary : null;
+    save(); emit('change');
+    return summary;
+  }
+  // Нові дні, внесені після мого останнього візиту (не більше 3 останніх; уперше — лише позначка)
+  function observeNew() {
+    if (!DEPT || isPhantom()) return 0;
+    const days = Object.keys(S.days).filter(function (d) { return !S.days[d].holiday; }).sort();
+    const seen = S.personal.seenDay;
+    // Уперше на цьому акаунті: старі дні не показуємо, нові (внесені після цього) — так
+    if (!seen) { S.personal.seenDay = days[days.length - 1] || '0000-00-00'; S.personal.rank = rankOf('me'); S.personal.teamPct = teamPct(MY_TEAM); save(); return 0; }
+    const fresh = days.filter(function (d) { return d > seen; }).slice(-3);
+    fresh.forEach(observeDay);
+    return fresh.length;
+  }
+  // Перенесення балів зі старої версії: 7563 → 756 (останню цифру прибрано), один раз на людину
+  function migrateLegacy(list) {
+    if (!DEPT || !can('settings')) return 0;
+    let n = 0;
+    (list || []).forEach(function (r) {
+      const op = OP_BY_ID[r.id], st = S.ops[r.id];
+      if (!op || !st || S.legacy[r.uid || r.id] || !(r.legacy > 0)) return;
+      const to = Math.floor(r.legacy / 10);
+      S.legacy[r.uid || r.id] = { from: r.legacy, to: to, date: S.date };
+      if (to <= 0) return;
+      st.coins += to;
+      n++;
+      journal({ kind: 'coins', icon: '🎉', text: 'Перенесено зі старої версії: ' + op.name + ' ' + V.fmt(r.legacy) + ' → ' + V.fmt(to) + ' Point', reason: 'Нова версія гри', opId: r.id });
+      notifyOp(r.id, '🎉', 'Нова версія гри! Ваші ' + V.fmt(r.legacy) + ' балів перенесено як ' + V.fmt(to) + ' Point. Заробляйте далі у звичайному темпі.', { title: 'Бали перенесено', go: 'wallet' });
+    });
+    if (n) { save(); emit('change'); }
+    return n;
+  }
+
   // Демо: внести дані за вчора автоматично (як «керівник»)
   function autoEnter() { return enterDay(yesterday(), null, 0, { by: 'auto' }); }
 
@@ -1052,9 +1263,11 @@
   function role() { return S.role; }
   // actor: 'admin' (демо: керівник ТМ6 і адмін відділу) | 'me' (Олена Коваль із виданою роллю)
   function setRole(r, actor) {
+    if (DEPT && r === 'operator' && isPhantom()) return false;            // керівник без операторського запису
+    if (DEPT && r === 'manager' && !roleOf('me')) return false;
     if (r === 'manager' && actor === 'me' && !roleOf('me')) return false;
     S.role = r;
-    S.actor = r === 'manager' ? (actor || 'admin') : 'admin';
+    S.actor = DEPT ? 'me' : (r === 'manager' ? (actor || 'admin') : 'admin');
     save(); emit('role', { role: r }); emit('change');
     return true;
   }
@@ -1098,6 +1311,7 @@
         undo: { type: 'role', opId: opId, prev: prev },
       });
       if (opId === 'me') notice('🛡️', newRole ? 'Вам видано роль «' + ROLE_NAMES[newRole] + '». Кабінет — щит у шапці.' : 'Вашу роль у кабінеті керівника забрано.');
+      else mailTo(opId, '🛡️', newRole ? 'Вам видано роль «' + ROLE_NAMES[newRole] + '». Кабінет — щит у шапці.' : 'Вашу роль у кабінеті керівника забрано.');
     }
     if (opId === 'me' && S.role === 'manager' && S.actor === 'me' && !roleOf('me')) { S.role = 'operator'; S.actor = 'admin'; emit('role', { role: 'operator' }); }
     save(); emit('roles'); emit('change');
@@ -1243,6 +1457,7 @@
     return { id: a.id, name: a.name, avatar: AVATARS[Number(String(a.id).replace(/\D/g, '')) % AVATARS.length], team: a.team, baseTeam: a.team, skill: 1, since: a.since, isNew: true, first: p[0], short: p[0] + ' ' + (p[1] || '').charAt(0) + '.' };
   }
   function applyRoster() {
+    if (DEPT) return; // у спільному відділі склад і команди — з акаунтів (Адмін → Акаунти)
     OPERATORS.forEach(function (o) { if (!o.baseTeam) o.baseTeam = o.team; });
     S.roster.add.forEach(function (a) { if (!OP_BY_ID[a.id]) { const o = makeOp(a); OPERATORS.push(o); OP_BY_ID[o.id] = o; } });
     Object.keys(S.roster.moved).forEach(function (id) { if (OP_BY_ID[id]) OP_BY_ID[id].team = S.roster.moved[id]; });
@@ -1266,6 +1481,7 @@
     save(); emit('roster'); emit('change');
   }
   function addOperator(name, teamId, since) {
+    if (DEPT) return { ok: false, error: 'У спільному відділі склад змінюється в «Адмін → Акаунти»' };
     if (!can('roster')) return { ok: false, error: 'Немає прав' };
     name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (name.split(' ').length < 2) return { ok: false, error: 'Вкажіть імʼя і прізвище' };
@@ -1279,6 +1495,7 @@
     return { ok: true, op: o };
   }
   function removeOperator(opId, silent) {
+    if (DEPT) return { ok: false, error: 'У спільному відділі склад змінюється в «Адмін → Акаунти»' };
     const o = OP_BY_ID[opId];
     if (!o || o.isMe || o.gone) return { ok: false, error: 'Цього оператора не можна звільнити' };
     if (!silent && !can('roster')) return { ok: false, error: 'Немає прав' };
@@ -1291,6 +1508,7 @@
     return { ok: true };
   }
   function restoreOperator(opId) {
+    if (DEPT) return { ok: false, error: 'У спільному відділі склад змінюється в «Адмін → Акаунти»' };
     const o = OP_BY_ID[opId];
     if (!o || !S.roster.gone[opId]) return false;
     delete S.roster.gone[opId];
@@ -1300,6 +1518,7 @@
   }
   // Переведення: бали сезону переходять разом із людиною
   function moveOperator(opId, teamId, silent) {
+    if (DEPT) return { ok: false, error: 'У спільному відділі склад змінюється в «Адмін → Акаунти»' };
     const o = OP_BY_ID[opId];
     if (!o || o.isMe || o.gone || o.team === teamId || !S.teams[teamId]) return { ok: false, error: 'Перевести не можна' };
     if (!silent && !can('roster')) return { ok: false, error: 'Немає прав' };
@@ -1532,7 +1751,7 @@
       applyRoster();
       initOps(S);
       applySettings();
-      if (!S.feed.some(function (f) { return f.kind === 'activity'; })) seedActivity();
+      if (!DEPT && !S.feed.some(function (f) { return f.kind === 'activity'; })) seedActivity();
     } else {
       fresh = true;
       S = freshState();
@@ -1540,11 +1759,17 @@
       applyRoster();
       initOps(S);
       applySettings();
-      // Історія сезону: дані з 1 листопада по 15 листопада вже внесені
-      for (let d = monthStart(START_DATE); d <= addDays(START_DATE, -2); d = addDays(d, 1)) enterDay(d, null, 0, { silent: true });
-      seedFeed();
-      seedActivity();
-      seedRequests();
+      if (DEPT) {
+        // Новий спільний відділ: перша «нова версія» — Point не згорають у найближче скидання (листопад 2026)
+        S.keepCoinsFor = '2026-11';
+        S.actor = 'me';
+      } else {
+        // Історія сезону: дані з 1 листопада по 15 листопада вже внесені
+        for (let d = monthStart(START_DATE); d <= addDays(START_DATE, -2); d = addDays(d, 1)) enterDay(d, null, 0, { silent: true });
+        seedFeed();
+        seedActivity();
+        seedRequests();
+      }
     }
     STORE.data = S;
     views.forEach(function (v) { if (v.init) { try { v.init({ fresh: fresh }); } catch (e) { console.error('[Colony] init error', v.id, e); } } });
@@ -1584,7 +1809,11 @@
   /* ---------- Публічний API ---------- */
   window.Colony = {
     // дані
-    ECON: ECON, TEAMS: TEAMS, MY_TEAM: MY_TEAM, OPERATORS: OPERATORS, PRIZES: PRIZES, CHECKPOINTS: CHECKPOINTS,
+    ECON: ECON, TEAMS: TEAMS, get MY_TEAM() { return MY_TEAM; }, OPERATORS: OPERATORS, PRIZES: PRIZES, CHECKPOINTS: CHECKPOINTS,
+    // спільний відділ
+    useDept: useDept, isDept: isDept, isPhantom: isPhantom, setMyTeam: setMyTeam, setOpHook: setOpHook, catchUp: catchUp, closeDay: closeDay,
+    observeNew: observeNew, notifyOp: notifyOp, teamDay: teamDay, teamDayStatus: teamDayStatus, submitTeamDay: submitTeamDay, forceTeamDay: forceTeamDay, takeMail: takeMail, migrateLegacy: migrateLegacy, cityIncome: cityIncome,
+    dept: function () { return DEPT; },
     op: function (id) { return OP_BY_ID[id]; }, me: function () { return OP_BY_ID.me; },
     team: function (id) { return TEAMS.find(function (t) { return t.id === id; }); },
     myTeam: function () { return TEAMS.find(function (t) { return t.id === MY_TEAM; }); },

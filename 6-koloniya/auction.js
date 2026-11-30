@@ -289,6 +289,7 @@
 
   /* ---------- Лоти та ставки ботів ---------- */
   function botPool(elite, Q) {
+    if (C.isDept && C.isDept()) return [];   // спільний відділ: ставлять справжні люди
     return C.OPERATORS.filter(function (o) { return !o.isMe && (elite ? Q.elite(o.id) : Q.access(o.id)); });
   }
   function makeBot(lot, id) {
@@ -435,6 +436,7 @@
     amount = Math.floor(num(amount));
     if (!(amount >= min)) return fail('Мінімальна ставка — ' + P(min));
     if (amount > myFree()) return fail('Не вистачає Point: потрібно ' + P(amount));
+    if (C.cloud && C.cloud.deptOp) C.cloud.deptOp('bid', { lot: lotId, amount: amount }); // спільний відділ: перевіряє сервер
     placeBid(lot, 'me', amount);
     syncReserves();
     C.save();
@@ -444,8 +446,9 @@
   }
   function boughtThisWeek(prizeId) {
     const wk = weekStart(C.today());
-    const n = D.buys.filter(function (b) { return b.prize === prizeId && !b.refunded && weekStart(b.date) === wk; }).length;
-    return n >= RULES.buyWeek ? D.buys.find(function (b) { return b.prize === prizeId && !b.refunded && weekStart(b.date) === wk; }) || true : null;
+    const mine = function (b) { return (!b.who || b.who === 'me') && b.prize === prizeId && !b.refunded && weekStart(b.date) === wk; };
+    const n = D.buys.filter(mine).length;
+    return n >= RULES.buyWeek ? D.buys.find(mine) || true : null;
   }
   function nextWeek() { return C.addDays(weekStart(C.today()), 7); }
   function doBuy(prizeId) {
@@ -455,9 +458,17 @@
     const acc = C.access('me');
     if (!acc.ok) return fail('Купувати можна з результатом ≥ ' + accTxt() + '. Зараз — ' + accNow(acc) + '.');
     if (boughtThisWeek(prizeId)) return fail('Цього тижня вже куплено. Знову — з ' + C.fmtDate(nextWeek()) + '.');
+    if (C.available('me') < item.price) return fail('Не вистачає Point: потрібно ' + P(item.price));
+    // Спільний відділ (оператор): купівлю проводить сервер, тут лише показуємо одразу
+    if (C.cloud && C.cloud.deptOp && C.cloud.deptOp('buy', { prize: prizeId })) {
+      C.opState('me').coins -= item.price;
+      D.buys.unshift({ id: 'B' + D.seq++, prize: prizeId, price: item.price, date: C.today(), reqId: null, refunded: false, who: 'me' });
+      C.save(); C.emit('change');
+      return { ok: true, price: item.price };
+    }
     if (!C.spendCoins('me', item.price, 'Купити зараз: ' + p.title)) return fail('Не вистачає Point: потрібно ' + P(item.price));
     const req = C.requestPrize('me', prizeId, { source: 'auction', note: 'Аукціон · Купити зараз · ' + P(item.price) });
-    D.buys.unshift({ id: 'B' + D.seq++, prize: prizeId, price: item.price, date: C.today(), reqId: req.id, refunded: false });
+    D.buys.unshift({ id: 'B' + D.seq++, prize: prizeId, price: item.price, date: C.today(), reqId: req.id, refunded: false, who: 'me' });
     if (D.buys.length > 30) D.buys.length = 30;
     C.save();
     C.emit('change');
@@ -519,6 +530,7 @@
       won.forEach(function (r) {
         const w = who(r.winner);
         C.addFeed('🔨', w.short + ' — виграш на аукціоні: «' + shortName(r.prize) + '» за ' + P(r.price), { kind: 'auction', opId: r.winner, team: w.team || null, act: 'Виграш на аукціоні: «' + shortName(r.prize) + '»', val: fmt(r.price) });
+        if (r.winner !== 'me' && C.notifyOp) C.notifyOp(r.winner, '🏆', 'Ви виграли «' + shortName(r.prize) + '» за ' + P(r.price) + '. Запит — у керівника.', { title: 'Аукціон', go: 'prizes' });
         if (r.winner === 'me') C.notifyMe('🏆', 'Ви виграли «' + shortName(r.prize) + '» за ' + P(r.price) + '. Запит — у керівника.', { title: 'Аукціон', go: 'prizes', toast: false });
       });
     }
@@ -586,17 +598,21 @@
   }
 
   /* ---------- Повернення Point, якщо керівник відхилив запит ---------- */
+  // Спільний відділ: закривають лоти й повертають Point лише керівники (у них повний запис стану)
+  function sharedWriter() { return !(C.isDept && C.isDept()) || !!(C.cloud && C.cloud.isWriter && C.cloud.isWriter()); }
   function checkRefunds() {
+    if (!sharedWriter()) return;
     const declined = C.requests({ status: 'declined' });
     if (!declined.length) return;
     const map = {};
     D.results.forEach(function (r) { if (r.reqId && !r.refunded && r.winner) map[r.reqId] = { rec: r, opId: r.winner }; });
-    D.buys.forEach(function (b) { if (b.reqId && !b.refunded) map[b.reqId] = { rec: b, opId: 'me' }; });
+    D.buys.forEach(function (b) { if (b.reqId && !b.refunded) map[b.reqId] = { rec: b, opId: b.who || 'me' }; });
     declined.forEach(function (req) {
       const m = map[req.id];
       if (!m || !C.op(m.opId)) return;
       m.rec.refunded = true;
       C.addCoins(m.opId, m.rec.price, 'Повернення: керівник відхилив «' + req.title + '»');
+      if (m.opId !== 'me' && C.notifyOp) C.notifyOp(m.opId, '↩️', P(m.rec.price) + ' повернуто: керівник відхилив «' + req.title + '»', { title: 'Повернення Point', go: 'wallet' });
       if (m.opId === 'me') {
         V.toast('+' + P(m.rec.price) + ' повернуто: керівник відхилив «' + esc(req.title) + '»', 'coin', 4200);
         C.notifyMe('↩️', P(m.rec.price) + ' повернуто: керівник відхилив «' + req.title + '»', { title: 'Повернення Point', go: 'wallet', toast: false });
@@ -1567,7 +1583,8 @@
       Object.keys(base).forEach(function (k) { if (!(k in D)) D[k] = base[k]; });
       D.v = VERSION;
       normalize(migrated);
-      if (!D.seeded) { seed(); D.seeded = true; }
+      if (!sharedWriter()) { /* оператор у спільному відділі: лоти створює й закриває керівник */ }
+      else if (!D.seeded) { seed(); D.seeded = true; }
       else {
         if (fromV1 && !D.prices.length) {
           seedPrices();

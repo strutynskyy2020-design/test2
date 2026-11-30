@@ -21,12 +21,14 @@
   if (!V || !C || !API) return;
   const esc = V.esc;
 
-  const K = { token: 'vpdk:token', user: 'vpdk:user', sync: 'vpdk:sync', game: 'vpdk:koloniya-v1', email: 'vpdk:email' };
+  const K = { token: 'vpdk:token', user: 'vpdk:user', sync: 'vpdk:sync', game: 'vpdk:koloniya-v1', email: 'vpdk:email', team: 'vpdk:dept-team' };
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
   function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   function readJSON(k) { try { return JSON.parse(lsGet(k) || 'null'); } catch (e) { return null; } }
 
+  // Моя команда з минулого входу — модулі читають її під час завантаження (до відповіді сервера)
+  if (lsGet(K.team)) C.setMyTeam(lsGet(K.team));
   let token = lsGet(K.token);
   let user = readJSON(K.user);
   // sync: { owner — чий прогрес лежить на пристрої, version — версія сервера, від якої він пішов, dirty — є невідправлені зміни }
@@ -313,37 +315,233 @@
     afterAuth();
   }
 
+  /* ==========================================================
+     СПІЛЬНИЙ ВІДДІЛ
+     • /api/dept — склад і команди з акаунтів, «я», чи можу я записувати, спільний стан гри.
+     • /api/state — лише моє: місто, сповіщення, налаштування, що я вже бачив.
+     • Мій справжній id у грі — 'me' (міняємо на межі з сервером).
+     • Керівник / адмін / заступник записує спільний стан цілком (з версією; якщо хтось встиг раніше —
+       зливаємо зміни: числа складаються, списки з id обʼєднуються). Оператор — лише через дії,
+       які перевіряє сервер (покупки, подарунки, ставки, дохід міста, запити на призи).
+     ========================================================== */
+  const P_TOP = ['role', 'actor', 'pendingSummary', 'notices', 'inbox', 'pendingRecap', 'trophies', 'personal'];
+  const P_MOD = ['city', 'shell', 'game', 'manager'];
+  const P_SUB = { expedition: ['rvq', 'rvDone', 'shown'], auction: ['filter', 'status', 'pendingLines'] };
+  let dept = null;            // остання відповідь /api/dept
+  let myUid = null;           // мій справжній id (у грі — 'me')
+  let writer = false;         // можу записувати спільний стан
+  let deptVersion = 0, deptBase = null, lastSharedJson = null;
+
+  function clone(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
+  function remap(x, from, to) {
+    if (Array.isArray(x)) return x.map(function (v) { return remap(v, from, to); });
+    if (x && typeof x === 'object') {
+      const o = {};
+      Object.keys(x).forEach(function (k) { o[k === from ? to : k] = remap(x[k], from, to); });
+      return o;
+    }
+    return x === from ? to : x;
+  }
+  function inLocal(x) { return myUid ? remap(x, myUid, 'me') : x; }
+  function toServer(x) { return myUid ? remap(x, 'me', myUid) : x; }
+  function localId(uid) { return uid === myUid ? 'me' : uid; }
+
+  function personalOf(st) {
+    const p = { dept: true, v: st.v, modules: {} };
+    P_TOP.forEach(function (k) { if (k in st) p[k] = st[k]; });
+    P_MOD.forEach(function (m) { if (st.modules && st.modules[m]) p.modules[m] = st.modules[m]; });
+    Object.keys(P_SUB).forEach(function (m) {
+      const src = st.modules && st.modules[m];
+      if (!src) return;
+      const o = {};
+      P_SUB[m].forEach(function (k) { if (k in src) o[k] = src[k]; });
+      p.modules[m] = o;
+    });
+    return p;
+  }
+  function sharedOf(st) {
+    const o = {};
+    Object.keys(st).forEach(function (k) { if (P_TOP.indexOf(k) < 0 && k !== 'modules') o[k] = st[k]; });
+    o.modules = {};
+    Object.keys(st.modules || {}).forEach(function (m) {
+      if (P_MOD.indexOf(m) >= 0) return;
+      const src = st.modules[m], skip = P_SUB[m] || [], t = {};
+      Object.keys(src).forEach(function (k) { if (skip.indexOf(k) < 0) t[k] = src[k]; });
+      o.modules[m] = t;
+    });
+    const c = clone(o);
+    if (c.ops && c.ops.me && c.ops.me.phantom) delete c.ops.me;
+    return c;
+  }
+  function compose(shared, personal) {
+    const st = clone(shared);
+    st.modules = st.modules || {};
+    const p = personal || {};
+    P_TOP.forEach(function (k) { if (k in p) st[k] = p[k]; });
+    Object.keys(p.modules || {}).forEach(function (m) {
+      if (P_MOD.indexOf(m) >= 0) st.modules[m] = p.modules[m];
+      else if (P_SUB[m]) st.modules[m] = Object.assign(st.modules[m] || {}, p.modules[m]);
+    });
+    return st;
+  }
+  // Ролі керівників і адмінів — з акаунтів (Адмін → Акаунти); заступників видають у грі
+  function staffRoles(st) {
+    if (!st || !dept) return;
+    if (!st.roles || typeof st.roles !== 'object') st.roles = {};
+    const ids = {};
+    (dept.staff || []).forEach(function (s) {
+      const id = localId(s.uid), role = s.kind === 'admin' ? 'admin' : 'manager';
+      ids[id] = 1;
+      const cur = st.roles[id];
+      if (!cur || cur.role !== role || (cur.team || null) !== (s.team || null)) st.roles[id] = { role: role, team: s.team || null, until: null, since: st.date || dept.today, staff: true };
+    });
+    Object.keys(st.roles).forEach(function (id) { if (st.roles[id] && st.roles[id].staff && !ids[id]) delete st.roles[id]; });
+  }
+  // Новий спільний стан → у поточний C.state на місці (модулі тримають посилання на свої обʼєкти)
+  function overlay(sh) {
+    const st = C.state;
+    if (!st || !sh) return;
+    Object.keys(st).forEach(function (k) { if (P_TOP.indexOf(k) < 0 && k !== 'modules' && !(k in sh)) delete st[k]; });
+    Object.keys(sh).forEach(function (k) {
+      if (P_TOP.indexOf(k) >= 0 || k === 'modules') return;
+      if (k === 'ops') {
+        const ph = st.ops && st.ops.me && st.ops.me.phantom ? st.ops.me : null;
+        st.ops = clone(sh.ops);
+        if (ph) st.ops.me = ph;
+        return;
+      }
+      st[k] = clone(sh[k]);
+    });
+    st.modules = st.modules || {};
+    Object.keys(sh.modules || {}).forEach(function (m) {
+      if (P_MOD.indexOf(m) >= 0) return;
+      const t = st.modules[m] || (st.modules[m] = {}), keep = P_SUB[m] || [], src = sh.modules[m];
+      Object.keys(t).forEach(function (k) { if (keep.indexOf(k) < 0) delete t[k]; });
+      Object.keys(src).forEach(function (k) { if (keep.indexOf(k) < 0) t[k] = clone(src[k]); });
+    });
+    afterShared(st);
+  }
+  function afterShared(st) {
+    staffRoles(st);
+    const au = st.modules && st.modules.auction;
+    if (au && Array.isArray(au.lots)) au.lots.forEach(function (l) {
+      l.myBid = 0;
+      (l.bids || []).forEach(function (b) { if (b.who === 'me' && b.amount > l.myBid) l.myBid = b.amount; });
+    });
+  }
+
+  /* ---------- Злиття, якщо спільний стан змінили одночасно (лише для керівників) ----------
+     base — що ми бачили, local — наш варіант, remote — новий на сервері.
+     Числа: remote + (local − base) (керівник нарахував +150, оператор тим часом витратив 100 — враховано обидва).
+     Обʼєкти — по ключах; списки обʼєктів з id — по id (нові наші — на тому ж краї, де додані); інше — наш варіант. */
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function merge3(base, local, remote) {
+    if (same(local, base)) return clone(remote);
+    if (same(remote, base) || remote === undefined) return clone(local);
+    if (typeof local === 'number' && typeof remote === 'number' && typeof base === 'number') return remote + (local - base);
+    if (isObj(local) && isObj(remote)) {
+      const b = isObj(base) ? base : {}, out = {};
+      const keys = {};
+      Object.keys(remote).concat(Object.keys(local), Object.keys(b)).forEach(function (k) { keys[k] = 1; });
+      Object.keys(keys).forEach(function (k) {
+        const inL = k in local, inR = k in remote, inB = k in b;
+        if (!inL && inB) { if (inR && !same(remote[k], b[k])) out[k] = clone(remote[k]); return; } // ми видалили
+        if (!inR && inB) { if (inL && !same(local[k], b[k])) out[k] = clone(local[k]); return; }   // там видалили
+        if (!inR) { out[k] = clone(local[k]); return; }
+        if (!inL) { out[k] = clone(remote[k]); return; }
+        out[k] = merge3(inB ? b[k] : undefined, local[k], remote[k]);
+      });
+      return out;
+    }
+    if (Array.isArray(local) && Array.isArray(remote)) return mergeList(Array.isArray(base) ? base : [], local, remote);
+    return clone(local);
+  }
+  function keyOf(x) { return isObj(x) ? (x.id != null ? 'i:' + x.id : x.d != null && x.eff != null ? 'd:' + x.d : null) : 's:' + JSON.stringify(x); }
+  function mergeList(base, local, remote) {
+    const keyed = local.concat(remote).every(function (x) { return keyOf(x) !== null; });
+    if (!keyed) return clone(local);
+    const bMap = {}, lMap = {};
+    base.forEach(function (x) { bMap[keyOf(x)] = x; });
+    local.forEach(function (x) { lMap[keyOf(x)] = x; });
+    const out = [];
+    const seen = {};
+    remote.forEach(function (x) {
+      const k = keyOf(x);
+      seen[k] = 1;
+      if (bMap[k] && !lMap[k]) return;                       // ми видалили
+      out.push(lMap[k] && bMap[k] ? merge3(bMap[k], lMap[k], x) : clone(lMap[k] || x));
+    });
+    const added = local.filter(function (x) { const k = keyOf(x); return !seen[k] && !bMap[k]; });
+    if (!added.length) return out;
+    const front = local.length && added.indexOf(local[0]) >= 0;   // стрічки й запити — нові спереду
+    return front ? clone(added).concat(out) : out.concat(clone(added));
+  }
+
+  /* ---------- Старт ---------- */
+  function showWait(kind) {
+    mountScreen();
+    wake(null);
+    const t = kind === 'start'
+      ? ['🚀', 'Відділ ще не запущено', 'Спільну гру запускає адміністратор чи керівник — щойно він увійде, зайдіть знову.']
+      : ['👥', 'Вас ще не додали до команди', 'Попросіть адміністратора: «Кабінет → Адмін → Акаунти» → ваша команда й роль «Оператор».'];
+    body.innerHTML = '<div class="cl-state"><div class="cl-big" aria-hidden="true">' + t[0] + '</div><b>' + esc(t[1]) + '</b><p>' + esc(t[2]) + '</p>' +
+      '<button class="k-btn k-btn-primary k-btn-block" type="button" data-cl="retry">' + icon('refresh', 18) + 'Оновити</button>' +
+      '<button class="k-btn k-btn-ghost k-btn-block" type="button" data-cl="out">' + icon('logout', 18) + 'Вийти з акаунта</button></div>';
+    body.querySelector('[data-cl="retry"]').onclick = afterAuth;
+    body.querySelector('[data-cl="out"]').onclick = function () {
+      api('POST', '/api/auth/logout', undefined, { timeout: 8000 }).catch(function () { /* ignore */ }).then(function () { dropToken(); [K.user, K.sync, K.game, K.team].forEach(lsDel); location.reload(); });
+    };
+  }
+
   async function afterAuth() {
     if (user.mustChange) await showNewPassword();
-    showLoading('Завантажуємо ваш прогрес…');
-    let srv;
+    showLoading('Завантажуємо відділ…');
+    let dep, per;
     try {
-      srv = await api('GET', '/api/state', undefined, { timeout: 75000 });
+      const res = await Promise.all([api('GET', '/api/dept', undefined, { timeout: 75000 }), api('GET', '/api/state', undefined, { timeout: 75000 })]);
+      dep = res[0]; per = res[1];
     } catch (e) {
       if (e.status === 401) { dropToken(); return showForm('login', 'Сесія завершилась — увійдіть ще раз.'); }
       return showOffline(afterAuth);
     }
-    const mine = sync.owner === user.id && hasLocalGame();
-    if (!mine) {
-      // На пристрої чужий прогрес (інший акаунт) або нічого — беремо з сервера
-      lsDel(K.game);
-      sync = { owner: user.id, version: srv.version, dirty: false };
-      C.preload(srv.data);
-    } else if (sync.dirty && sync.version === srv.version) {
-      // Є невідправлені зміни з цього пристрою, а на сервері нічого нового — лишаємо їх і відправимо
-    } else if (sync.dirty && srv.data) {
-      const keepServer = await V.confirm('Два різні прогреси',
-        'На цьому пристрої є зміни, які не встигли відправитися, а з іншого пристрою вже збережено новіший прогрес. Завантажити прогрес із сервера?', 'Із сервера');
-      if (keepServer) { sync.dirty = false; C.preload(srv.data); } else { sync.forceNext = true; }
-    } else {
-      C.preload(srv.data);
-      sync.dirty = false;
-    }
-    sync.owner = user.id;
-    sync.version = srv.version;
+    dept = dep;
+    myUid = user.id;
+    writer = !!dep.writer;
+    if (!dep.me.operator && !writer) return showWait('none');
+    if (!dep.data && !writer) return showWait('start');
+    // Команду модулі читають під час завантаження — запамʼятовуємо; змінилась — перезавантажуємо сторінку
+    const team = dep.me.team || (dep.teams[0] && dep.teams[0].slot) || '';
+    if (team && lsGet(K.team) !== team) { lsSet(K.team, team); location.reload(); return; }
+
+    // Моє (місто, сповіщення…): з сервера або невідправлене з цього пристрою
+    const mine = sync.owner === user.id;
+    if (!mine) { lsDel(K.game); sync = { owner: user.id, version: per.version, dirty: false }; }
+    const serverPersonal = per.data && per.data.dept ? per.data : null;
+    let personal = serverPersonal;
+    if (mine && sync.dirty && sync.version === per.version && hasLocalGame()) personal = personalOf(readJSON(K.game));
+    else sync.dirty = false;
+    sync.version = per.version;
     saveSync();
-    lastJson = srv.data && !sync.dirty ? JSON.stringify(srv.data) : null;
+    lastJson = personal === serverPersonal && serverPersonal ? JSON.stringify(serverPersonal) : null;
+
+    const shared = dep.data ? inLocal(dep.data) : null;
+    if (shared) {
+      staffRoles(shared);
+      if (!personal || !personal.role) shared.role = dep.me.operator ? 'operator' : 'manager';   // перший вхід на цьому акаунті
+      shared.actor = 'me';
+    }
+    C.useDept({
+      roster: dep.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, name: r.uid === myUid ? user.name : r.name, team: r.team }; }),
+      teams: dep.teams, me: { team: dep.me.team || team, name: user.name }, today: dep.today,
+    });
+    deptVersion = dep.version;
+    deptBase = shared ? clone(shared) : null;
+    lastSharedJson = shared ? JSON.stringify(shared) : null;
+    C.preload(shared ? compose(shared, personal) : null);   // null — новий відділ (створює керівник / адмін)
+    if (!writer) C.setOpHook(sendOp);
     launch();
+    C.ready(postBoot);
   }
 
   function launch() {
@@ -352,13 +550,144 @@
     C.setMeName(user.name);
     C.cloud.user = user;
     document.documentElement.classList.remove('cl-locked');
+    document.documentElement.classList.add('cl-dept');
     closeScreen();
     resolveGate();
   }
   function dropToken() { token = null; lsDel(K.token); }
 
+  function postBoot() {
+    const st = C.state;
+    st.actor = 'me';
+    staffRoles(st);
+    if (C.isPhantom() && st.role !== 'manager') { st.role = 'manager'; C.emit('role', { role: 'manager' }); }
+    if (!C.isPhantom() && st.role === 'manager' && !C.roleOf('me')) { st.role = 'operator'; C.emit('role', { role: 'operator' }); }
+    if (writer) {
+      C.catchUp(dept.today, String(dept.now || '').slice(11, 16));
+      C.migrateLegacy(dept.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, legacy: r.legacy }; }));
+    } else {
+      C.observeNew();
+    }
+    C.takeMail();
+    afterShared(st);
+    C.save();
+    if (C.refreshView) C.refreshView();
+    if (st.role === 'operator' && C.maybeShowPending) setTimeout(C.maybeShowPending, 700);
+    setInterval(function () { refreshDept(false); }, writer ? 30000 : 45000);
+  }
+
+  /* ---------- Синхронізація спільного стану ---------- */
+  let sharedTimer = 0, sharedBusy = false, sharedAgain = false;
+  function scheduleShared() { clearTimeout(sharedTimer); sharedTimer = setTimeout(pushShared, 1500); }
+  async function pushShared() {
+    clearTimeout(sharedTimer);
+    if (!launched || !writer || !C.state) return;
+    if (sharedBusy) { sharedAgain = true; return; }
+    let data = sharedOf(C.state);
+    if (JSON.stringify(data) === lastSharedJson) return;
+    sharedBusy = true;
+    let merged = false;
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const r = await api('PUT', '/api/dept', '{"version":' + (deptVersion || 0) + ',"data":' + JSON.stringify(toServer(data)) + '}', { gzip: true, timeout: 60000 });
+          deptVersion = r.version;
+          deptBase = data;
+          lastSharedJson = JSON.stringify(data);
+          if (merged) { overlay(data); C.emit('change'); if (C.refreshView) C.refreshView(); }
+          if (fails) { fails = 0; updateSyncLabel(); }
+          return;
+        } catch (e) {
+          if (e.status === 409) {
+            const dep = await api('GET', '/api/dept', undefined, { timeout: 45000 });
+            const remote = dep.data ? inLocal(dep.data) : null;
+            if (!remote) throw e;
+            dept.staff = dep.staff;
+            staffRoles(remote);
+            data = merge3(deptBase || {}, sharedOf(C.state), remote);
+            deptVersion = dep.version;
+            deptBase = remote;
+            merged = true;
+            continue;
+          }
+          if (e.status === 403) { writer = false; C.setOpHook(sendOp); V.toast('Права керівника змінились — оновлюємо', '', 3000); setTimeout(function () { location.reload(); }, 1500); return; }
+          throw e;
+        }
+      }
+    } catch (e) {
+      if (e.status === 401) { expired(); return; }
+      fails++;
+      updateSyncLabel();
+      if (fails >= 2 && !offlineToast) { offlineToast = true; V.toast('📴 Немає звʼязку з сервером — дані відділу надішлемо, щойно зʼявиться інтернет.', '', 4500); }
+      sharedTimer = setTimeout(pushShared, Math.min(60000, 5000 * fails));
+    } finally {
+      sharedBusy = false;
+      if (sharedAgain) { sharedAgain = false; scheduleShared(); }
+    }
+  }
+
+  // Відповідь сервера зі спільним станом (після дії оператора чи оновлення)
+  function rosterKey(list) { return (list || []).map(function (r) { return r.uid + ':' + r.team; }).sort().join('|'); }
+  function applyDept(r) {
+    if (!r) return;
+    if (rosterKey(r.roster) !== rosterKey(dept.roster) || !!r.writer !== writer) { location.reload(); return; }
+    dept.today = r.today; dept.now = r.now; dept.staff = r.staff;
+    if (r.data && r.data !== 'same') {
+      const sh = inLocal(r.data);
+      staffRoles(sh);
+      deptVersion = r.version;
+      deptBase = clone(sh);
+      lastSharedJson = JSON.stringify(sh);
+      overlay(sh);
+      if (!writer) C.observeNew();
+      C.takeMail();
+      C.emit('change'); C.emit('requests');
+      if (C.refreshView) C.refreshView();
+    }
+  }
+  async function refreshDept(force) {
+    if (!launched || (!force && document.visibilityState === 'hidden')) return;
+    let r;
+    try { r = await api('GET', '/api/dept' + (deptVersion ? '?since=' + deptVersion : ''), undefined, { timeout: 45000 }); }
+    catch (e) { if (e.status === 401) expired(); return; }
+    if (writer && r.data && r.data !== 'same' && JSON.stringify(sharedOf(C.state)) !== lastSharedJson) {
+      dept.today = r.today; dept.now = r.now;
+      pushShared();          // є наші невідправлені зміни — злиття всередині
+    } else applyDept(r);
+    if (writer && C.state && C.catchUp(r.today, String(r.now || '').slice(11, 16))) C.save();
+  }
+
+  // Дія оператора → сервер перевіряє і повертає новий спільний стан (локально зміна вже показана)
+  const opQueue = [];
+  let opBusy = false;
+  function sendOp(type, args) {
+    const a = Object.assign({ type: type }, args || {});
+    if (a.to === 'me') a.to = myUid;
+    opQueue.push(a);
+    runOps();
+    return true;
+  }
+  async function runOps() {
+    if (opBusy) return;
+    opBusy = true;
+    while (opQueue.length) {
+      const a = opQueue.shift();
+      try {
+        applyDept(await api('POST', '/api/dept/act', a, { timeout: 45000 }));
+      } catch (e) {
+        if (e.status === 401) { expired(); break; }
+        V.toast('⚠️ ' + esc(errText(e)), 'danger', 4200);
+        opQueue.length = 0;
+        refreshDept(true);
+      }
+    }
+    opBusy = false;
+  }
+  // Для модулів: у режимі оператора дія йде на сервер (true), у керівника — локально і разом зі станом (false)
+  function deptOp(type, args) { if (!launched || writer) return false; return sendOp(type, args); }
+
   /* ==========================================================
-     СИНХРОНІЗАЦІЯ ПРОГРЕСУ
+     СИНХРОНІЗАЦІЯ МОГО (місто, сповіщення, налаштування)
      ========================================================== */
   let timer = 0, busy = false, again = false, lastJson = null, rev = 0, fails = 0, offlineToast = false, conflictOpen = false;
   function schedule() {
@@ -367,7 +696,7 @@
     clearTimeout(timer);
     timer = setTimeout(push, 1200);
   }
-  C.onSave(function () { if (launched) schedule(); });
+  C.onSave(function () { if (!launched) return; schedule(); if (writer) scheduleShared(); });
 
   async function push(opts) {
     const o = opts || {};
@@ -375,7 +704,7 @@
     if (!launched || !token || !C.state) return;
     if (busy) { again = true; return; }
     const force = !!(o.force || sync.forceNext);
-    const json = JSON.stringify(C.state);
+    const json = JSON.stringify(personalOf(C.state));
     if (json === lastJson && !force) { sync.dirty = false; saveSync(); return; }
     busy = true;
     const r0 = rev;
@@ -407,8 +736,8 @@
     if (conflictOpen) return;
     conflictOpen = true;
     V.modal({
-      title: 'Прогрес змінено на іншому пристрої',
-      body: '<p class="muted">Ви грали в іншій вкладці чи на іншому пристрої, і там уже збережено новіший прогрес. Який лишити?</p>',
+      title: 'Змінено на іншому пристрої',
+      body: '<p class="muted">Ви грали в іншій вкладці чи на іншому пристрої (місто, налаштування). Що лишити?</p>',
       actions: [{ label: 'Цей', value: 'mine' }, { label: 'Завантажити той', kind: 'primary', value: 'theirs' }],
       onClose: function (v) {
         conflictOpen = false;
@@ -425,26 +754,22 @@
     setTimeout(function () { location.reload(); }, 1400);
   }
 
-  // Відправляємо при згортанні / закритті; повертаючись — підтягуємо прогрес з іншого пристрою
+  // Згортання / закриття — відправляємо; повернулись — підтягуємо, що змінилось у відділі
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
     if (!launched) return;
-    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); if (sync.dirty) push({ keepalive: true }); return; }
-    if (hiddenAt && Date.now() - hiddenAt > 30000 && !sync.dirty) checkRemote();
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      if (sync.dirty) push({ keepalive: true });
+      if (writer) pushShared();
+      return;
+    }
+    if (hiddenAt && Date.now() - hiddenAt > 15000) refreshDept(true);
   });
   window.addEventListener('pagehide', function () { if (launched && sync.dirty) push({ keepalive: true }); });
-  window.addEventListener('online', function () { if (launched && sync.dirty) push(); });
-  async function checkRemote() {
-    try {
-      const m = await api('GET', '/api/state?meta=1');
-      if (m.version > (sync.version || 0) && !sync.dirty) {
-        V.toast('🔄 Підтягуємо прогрес з іншого пристрою…');
-        setTimeout(function () { location.reload(); }, 700);
-      }
-    } catch (e) { if (e.status === 401) expired(); }
-  }
+  window.addEventListener('online', function () { if (!launched) return; if (sync.dirty) push(); if (writer) pushShared(); });
 
-  // «Скинути демо» в онлайн-режимі — і на сервері
+  // «Скинути» у спільному відділі — лише моє (місто, налаштування), не дані відділу
   C.onReset(function () {
     sync = { owner: user && user.id, version: 0, dirty: false }; saveSync();
     return api('DELETE', '/api/state').catch(function () { /* ignore */ });
@@ -520,7 +845,7 @@
     try { await api('POST', '/api/auth/logout', undefined, { timeout: 8000 }); } catch (e) { /* ignore */ }
     launched = false;
     dropToken();
-    [K.user, K.sync, K.game].forEach(lsDel);   // прогрес цього акаунта не лишаємо на спільному пристрої
+    [K.user, K.sync, K.game, K.team].forEach(lsDel);   // прогрес цього акаунта не лишаємо на спільному пристрої
     location.reload();
   }
 
@@ -535,10 +860,12 @@
   function openAccounts() {
     const m = V.modal({ title: 'Акаунти', body: '<div class="cl-accs"><div class="cl-state"><div class="cl-spin" aria-hidden="true"></div></div></div>', actions: [], wide: true });
     const box = m.el.querySelector('.cl-accs');
-    let users = [];
+    let users = [], dinfo = { teams: [], people: {} };
     async function load() {
       try {
-        users = (await api('GET', '/api/admin/users')).users;
+        const res = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/dept')]);
+        users = res[0].users;
+        dinfo = res[1];
         render();
       } catch (e) {
         if (e.status === 401) return expired();
@@ -556,16 +883,39 @@
           return '<button class="cl-urow' + (u.disabled ? ' is-off' : '') + '" type="button" data-i="' + i + '">' +
             '<span class="cl-uava" aria-hidden="true">' + esc((u.name || u.email).charAt(0).toUpperCase()) + '</span>' +
             '<span class="cl-umain"><b>' + esc(u.name) + (u.id === user.id ? ' <em>(ви)</em>' : '') + '</b><small>' + esc(u.email) + '</small>' +
-              '<small>Вхід: ' + esc(when(u.lastLoginAt)) + ' · збережено: ' + esc(when(u.savedAt)) + '</small></span>' +
+              '<small class="cl-urole">' + esc(roleText(dinfo, u.id)) + '</small>' +
+              '<small>Вхід: ' + esc(when(u.lastLoginAt)) + '</small></span>' +
             '<span class="cl-utags">' + (u.pending ? '<span class="cl-badge is-new">Нова заявка</span>' : '') + (u.role === 'admin' ? '<span class="cl-badge">Адмін</span>' : '') + (u.disabled ? '<span class="cl-badge is-off">Заблоковано</span>' : '') +
               (u.mustChange ? '<span class="cl-badge is-wait">Тимч. пароль</span>' : '') + '</span>' +
             (C.ui && C.ui.icon ? C.ui.icon('chevronR', 18) : '') + '</button>';
         }).join('');
-      box.querySelectorAll('[data-i]').forEach(function (b) { b.onclick = function () { openUser(users[+b.dataset.i], load); }; });
+      box.querySelectorAll('[data-i]').forEach(function (b) { b.onclick = function () { openUser(users[+b.dataset.i], load, dinfo); }; });
     }
     load();
   }
-  function openUser(u, reload) {
+  const KIND_NAMES = { operator: 'Оператор', manager: 'Керівник команди', admin: 'Адмін відділу', none: 'Не грає' };
+  function teamName(di, slot) { const t = (di.teams || []).find(function (x) { return x.slot === slot; }); return t ? t.name : ''; }
+  function roleText(di, id) {
+    const p = (di.people || {})[id];
+    if (!p) return 'Не грає (чекає підтвердження або заблоковано)';
+    if (p.kind === 'operator') return p.team ? 'Оператор · ' + teamName(di, p.team) : 'Оператор · без команди — не в грі';
+    if (p.kind === 'manager') return 'Керівник' + (p.team ? ' ' + teamName(di, p.team) : ' · оберіть команду');
+    return KIND_NAMES[p.kind] || p.kind;
+  }
+  function deptHtml(di, u) {
+    const p = (di.people || {})[u.id] || { kind: 'none', team: null };
+    return '<div class="cl-dept-edit"><b>У грі</b>' +
+      '<label class="cl-field"><span>Роль</span><select class="cl-input" data-dk>' + Object.keys(KIND_NAMES).map(function (k) {
+        return '<option value="' + k + '"' + (p.kind === k ? ' selected' : '') + '>' + esc(KIND_NAMES[k]) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label class="cl-field"><span>Команда</span><select class="cl-input" data-dt><option value="">— без команди —</option>' + (di.teams || []).map(function (t) {
+        return '<option value="' + esc(t.slot) + '"' + (p.team === t.slot ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+      }).join('') + '</select></label>' +
+      '<button class="k-btn k-btn-primary k-btn-block" type="button" data-u="dept">Зберегти роль і команду</button>' +
+      '<p class="cl-hint cl-hint-left">Оператор — грає й отримує Point за видачі своєї команди. Керівник команди вносить видачі й погоджує призи. Адмін відділу — усе, включно з налаштуваннями.</p></div>';
+  }
+  function openUser(u, reload, di) {
+    di = di || { teams: [], people: {} };
     const self = u.id === user.id;
     const m = V.modal({
       title: u.name,
@@ -573,6 +923,7 @@
           '<div><span>Зареєстровано</span><b>' + esc(when(u.createdAt)) + '</b></div>' +
           '<div><span>Останній вхід</span><b>' + esc(when(u.lastLoginAt)) + '</b></div>' +
           '<div><span>Прогрес збережено</span><b>' + esc(when(u.savedAt)) + (u.bytes ? ' · ' + Math.max(1, Math.round(u.bytes / 1024)) + ' КБ' : '') + '</b></div></div>' +
+        (u.pending ? '' : deptHtml(di, u)) +
         '<div class="cl-uact">' +
           (u.pending ? '<button class="k-btn k-btn-primary k-btn-block" type="button" data-u="approve">' + icon('check', 18) + 'Підтвердити акаунт</button>' : '') +
           '<button class="k-btn k-btn-soft k-btn-block" type="button" data-u="temp">' + icon('lock', 18) + 'Видати тимчасовий пароль</button>' +
@@ -590,7 +941,12 @@
     m.el.querySelectorAll('[data-u]').forEach(function (b) {
       b.onclick = async function () {
         const a = b.dataset.u;
-        if (a === 'approve') {
+        if (a === 'dept') {
+          const kind = m.el.querySelector('[data-dk]').value, team = m.el.querySelector('[data-dt]').value;
+          if ((kind === 'operator' || kind === 'manager') && !team) { V.toast('Оберіть команду', 'danger'); return; }
+          run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id) + '/dept', { kind: kind, team: team || null }); }, '✅ ' + u.name + ': ' + KIND_NAMES[kind] + (team ? ' · ' + teamName(di, team) : ''))
+            .then(function () { if (C.cloud && C.cloud.refresh) setTimeout(C.cloud.refresh, 400); });
+        } else if (a === 'approve') {
           run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id), { approved: true }); }, '✅ ' + u.name + ' може входити');
         } else if (a === 'temp') {
           if (!(await V.confirm('Тимчасовий пароль для ' + u.name + '?', 'Старий пароль перестане діяти, людину буде виведено з усіх пристроїв. Після входу вона задасть свій.', 'Видати'))) return;
@@ -637,6 +993,10 @@
     openAccounts: openAccounts,
     logout: logout,
     sync: function () { return push(); },
+    deptOp: deptOp,
+    isWriter: function () { return writer; },
+    refresh: function () { return refreshDept(true); },
+    dept: function () { return dept; },
   };
 
   // Скрипти внизу <body>: на DOMContentLoaded усі модулі вже завантажені (C.ui для іконок)

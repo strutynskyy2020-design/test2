@@ -5,6 +5,8 @@
 
 /* Поки не увійшли — гру не показуємо */
 .cl-locked .k-shell, .cl-locked .k-demo { visibility: hidden; }
+/* Спільний відділ: справжній час, демо-панелі немає */
+.cl-dept .k-demo { display: none !important; }
 
 .cl-auth {
   position: fixed; inset: 0; z-index: 1000; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -124,3 +126,12 @@
 @media (prefers-reduced-motion: reduce) {
   .cl-hero img, .cl-wake::before, .cl-sync i.is-wait { animation: none; }
 }
+
+/* Адмін → Акаунти: роль і команда в грі */
+.cl-urole { color: var(--primary-ink) !important; font-weight: 700; }
+.cl-dept-edit { margin: 0 0 16px; padding: 14px; border-radius: 16px; background: #050506; border: 1px solid var(--border-strong); }
+.cl-dept-edit > b { font-family: var(--font-display); font-size: 15px; }
+.cl-dept-edit .cl-field:first-of-type { margin-top: 8px; }
+.cl-dept-edit .k-btn { margin-top: 14px; }
+.cl-dept-edit .cl-hint { margin-top: 10px; }
+select.cl-input { padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 20px) 22px, calc(100% - 14px) 22px; background-size: 6px 6px; background-repeat: no-repeat; }

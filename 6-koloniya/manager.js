@@ -79,6 +79,14 @@
     d.proj = d.proj == null ? '' : String(d.proj).slice(0, 6);
     return d;
   }
+  // Змінити вже внесене (спільний відділ): форма з тими самими числами
+  function draftFromTeamDay(date) {
+    const t = C.teamDay(date, entryTeam());
+    const d = { n: {}, off: {}, proj: t && t.proj ? String(t.proj) : '' };
+    if (t) Object.keys(t.values).forEach(function (id) { if (t.values[id] == null) d.off[id] = true; else d.n[id] = t.values[id]; });
+    M().drafts[date] = d;
+    return d;
+  }
   function draftFor(date) {
     const m = M();
     if (!isObj(m.drafts[date])) {
@@ -106,10 +114,13 @@
 
   /* ---------- Допоміжне ---------- */
   function lastName(op) { return op.name.split(' ').slice(1).join(' '); }
-  let membersCache = null;
+  let membersCache = null, membersTeam = null;
+  // Спільний відділ: адмін може вносити за будь-яку команду (вибір над формою)
+  function entryTeam() { return C.isDept() && E.team && C.rights() === 'admin' && C.team(E.team) ? E.team : C.MY_TEAM; }
   function members() {
+    if (membersTeam !== entryTeam()) { membersCache = null; membersTeam = entryTeam(); }
     if (!membersCache) {
-      membersCache = C.teamMembers(C.MY_TEAM).slice().sort(function (a, b) {
+      membersCache = C.teamMembers(entryTeam()).slice().sort(function (a, b) {
         return lastName(a).localeCompare(lastName(b), 'uk') || a.first.localeCompare(b.first, 'uk');
       });
     }
@@ -267,9 +278,11 @@
       attachForm(el, 'late', m.late.date, m.late);
     } else if (!C.isEntered(y) && C.isHoliday(y) && E.holiday !== y) {
       setHtml(el, holidayHtml(y));
+    } else if (!C.isEntered(y) && C.isDept() && C.teamDay(y, entryTeam()) && E.edit !== y) {
+      setHtml(el, waitHtml(y));
     } else if (!C.isEntered(y)) {
-      const d = draftFor(y);
-      el.innerHTML = formHtml('entry', y, d);
+      const d = C.isDept() && E.edit === y && !m.drafts[y] ? draftFromTeamDay(y) : draftFor(y);
+      el.innerHTML = teamPick() + formHtml('entry', y, d);
       el._mgHtml = null;
       attachForm(el, 'entry', y, d);
     } else {
@@ -301,7 +314,7 @@
       '<div class="k-section mg-quick">' +
         (amend || late
           ? '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-act="' + (amend ? 'amend-cancel' : 'late-cancel') + '">' + I('x', 16) + 'Скасувати</button>' : '') +
-        (amend ? '' : '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-act="demo" aria-label="Заповнити демо-даними">' + I('sparkle', 16) + 'Демо-дані</button>') +
+        (amend || C.isDept() ? '' : '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-act="demo" aria-label="Заповнити демо-даними">' + I('sparkle', 16) + 'Демо-дані</button>') +
         '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-act="paste" aria-label="Вставити з Excel">' + I('grid', 16) + 'З Excel</button>' +
       '</div>' +
       '<div class="mg-list" role="list" aria-label="Видачі за ' + esc(C.fmtDate(date)) + '">' +
@@ -773,6 +786,7 @@
       return;
     }
     const m = M();
+    if (C.isDept()) { deptSubmit(date, ov, proj); return; }
     m.log[date] = { at: Date.now(), proj: proj > 0 };
     E.justSaved = date;
     E.showErrors = false;
@@ -792,6 +806,62 @@
     renderEntry();
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { /* ignore */ }
     setTimeout(function () { try { V.confetti(50); } catch (e) { /* ignore */ } }, 250);
+  }
+
+  // Спільний відділ: зберегти дані своєї команди; коли внесли всі — Point нараховуються всім
+  function deptSubmit(date, ov, proj) {
+    const m = M();
+    const team = C.team(entryTeam());
+    const res = C.submitTeamDay(date, entryTeam(), ov, proj, { by: 'manager' });
+    if (res.error) { V.toast('⚠️ ' + esc(res.error), 'danger'); renderEntry(); return; }
+    m.log[date] = { at: Date.now(), proj: proj > 0 };
+    delete m.drafts[date];
+    E.edit = null;
+    E.showErrors = false;
+    cancelSave();
+    C.save();
+    if (res.applied) {
+      E.justSaved = date;
+      haptic([12, 40, 12]);
+      V.toast('📥 Усі команди внесли — Point нараховано всім операторам', 'success', 4200);
+      setTimeout(function () { try { V.confetti(50); } catch (e) { /* ignore */ } }, 250);
+    } else {
+      haptic(10);
+      V.toast('✅ ' + esc(team.name) + ' внесено. Чекаємо: ' + esc(res.waiting.map(function (id) { return C.team(id).name; }).join(', ')), 'success', 4200);
+    }
+    renderEntry();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { /* ignore */ }
+  }
+  // Нагадати керівникам команд, які ще не внесли (спільний відділ — їм у дзвіночок)
+  function remindTeams(names) {
+    if (C.isDept() && C.cloud && C.cloud.dept) {
+      const dep = C.cloud.dept();
+      const wait = C.teamDayStatus(C.yesterday()).filter(function (x) { return !x.done; }).map(function (x) { return x.team; });
+      (dep.staff || []).forEach(function (s) { if (s.kind === 'manager' && wait.indexOf(s.team) >= 0) C.notifyOp(s.uid, '⏰', 'Внесіть видачі за ' + C.fmtDate(C.yesterday()) + ' — решта команд уже чекає.', { title: 'Нагадування', go: 'manager' }); });
+      C.save();
+    }
+    V.toast('🔔 Нагадування надіслано: ' + esc(names), 'success');
+  }
+  // Внесено моєю командою, чекаємо інших
+  function waitHtml(date) {
+    const st = C.teamDayStatus(date);
+    const mine = C.teamDay(date, entryTeam());
+    const wait = st.filter(function (x) { return !x.done; });
+    return teamPick() + headHtml('Видачі за вчора', date) +
+      '<div class="k-section"><div class="k-card mg-wait"><div class="mg-wait-ico" aria-hidden="true">✅</div>' +
+        '<b>' + esc(C.team(entryTeam()).name) + ' внесено' + (mine && mine.at ? ' о ' + hhmm(mine.at) : '') + '</b>' +
+        '<p>Point нарахуються, щойно внесуть ' + (wait.length ? esc(wait.map(function (x) { return C.team(x.team).name; }).join(', ')) : 'всі') +
+          ' — норма дня рахується по всьому відділу.</p>' +
+        '<div class="mg-wait-btns"><button class="k-btn k-btn-ghost" type="button" data-act="dept-edit">' + I('edit', 18) + 'Змінити</button>' +
+        (C.rights() === 'admin' && wait.length ? '<button class="k-btn k-btn-soft" type="button" data-act="dept-force">Зарахувати зараз</button>' : '') + '</div>' +
+      '</div></div>' + boardHtml(date);
+  }
+  // Адмін у спільному відділі: за яку команду вносити
+  function teamPick() {
+    if (!C.isDept() || C.rights() !== 'admin') return '';
+    return '<div class="k-section"><div class="k-filters mg-team-pick" role="group" aria-label="Команда">' + C.TEAMS.map(function (t) {
+      return '<button class="k-filter" type="button" data-pick-team="' + t.id + '" aria-pressed="' + (t.id === entryTeam()) + '">' + esc(t.name) + '</button>';
+    }).join('') + '</div></div>';
   }
 
   /* ----- виправлення останнього внесеного дня ----- */
@@ -893,8 +963,9 @@
 
   function bindEntry(el) {
     el.addEventListener('click', function (e) {
-      const t = e.target && e.target.closest ? e.target.closest('[data-act],[data-off],[data-step],[data-late],[data-amend-date]') : null;
+      const t = e.target && e.target.closest ? e.target.closest('[data-act],[data-off],[data-step],[data-late],[data-amend-date],[data-pick-team]') : null;
       if (!t || !el.contains(t)) return;
+      if (t.hasAttribute('data-pick-team')) { flushSave(); E.team = t.getAttribute('data-pick-team'); E.edit = null; haptic(6); renderEntry(); return; }
       if (t.hasAttribute('data-step')) { step(t.getAttribute('data-id'), Number(t.getAttribute('data-step'))); return; }
       if (t.hasAttribute('data-late')) { startLate(t.getAttribute('data-late')); return; }
       if (t.hasAttribute('data-amend-date')) { startAmend(t.getAttribute('data-amend-date')); return; }
@@ -902,6 +973,16 @@
       if (off) { toggleOff(off); return; }
       switch (t.getAttribute('data-act')) {
         case 'demo': fillDemo(); break;
+        case 'dept-edit': E.edit = C.yesterday(); haptic(6); renderEntry(); break;
+        case 'dept-force':
+          V.confirm('Зарахувати день зараз?', 'Команди, які ще не внесли дані, вважатимуться вихідними цього дня: їм не нарахуються Point, але серії не згорять.', 'Зарахувати').then(function (ok) {
+            if (!ok) return;
+            const r = C.forceTeamDay(C.yesterday());
+            if (r.error) { V.toast('⚠️ ' + esc(r.error), 'danger'); return; }
+            V.toast('📥 День зараховано — Point нараховано', 'success');
+            renderEntry();
+          });
+          break;
         case 'paste': openPaste(); break;
         case 'norm': openNorm(); break;
         case 'save': haptic(10); submit(); break;
@@ -909,7 +990,7 @@
         case 'amend-cancel': cancelAmend(); break;
         case 'late-cancel': M().late = null; cancelSave(); C.save(); renderEntry(); break;
         case 'holiday-enter': E.holiday = C.yesterday(); renderEntry(); break;
-        case 'remind': haptic(8); V.toast('🔔 Нагадування надіслано: ' + esc(t.getAttribute('data-teams') || ''), 'success'); break;
+        case 'remind': haptic(8); remindTeams(t.getAttribute('data-teams') || ''); break;
         case 'go-req': go('mgr-requests'); break;
         default: break;
       }
@@ -1384,6 +1465,10 @@
   // Демо: інші ТМ вносять свої команди в різний час (у реальній версії — дані сервера)
   function teamBoard(date) {
     const rec = C.day(date);
+    if (C.isDept()) {
+      const st = C.teamDayStatus(date);
+      return st.map(function (x) { return { team: C.team(x.team), mine: x.team === entryTeam(), done: x.done, at: x.at ? hhmm(x.at) : (x.done ? '✓' : '') }; });
+    }
     return C.TEAMS.map(function (t) {
       if (t.id === C.MY_TEAM) { const lg = M().log[date]; return { team: t, mine: true, done: !!rec, at: rec ? (lg && lg.at ? hhmm(lg.at) : '✓') : '' }; }
       const r = V.rng('board-' + date + '-' + t.id);
@@ -1462,6 +1547,7 @@
   }
   function doLate(date, ov, proj) {
     const m = M();
+    if (C.isDept()) { M().late = null; deptSubmit(date, ov, proj); return; }
     const res = C.enterDay(date, ov, proj, { by: 'manager', late: true });
     m.late = null;
     cancelSave();
