@@ -169,7 +169,7 @@
     d.roster.forEach(function (r) {
       const name = String(r.name || '').trim() || 'Оператор';
       const o = { id: r.id, name: name, first: name.split(/\s+/)[0], short: shortOf(name), avatar: AVATARS[hashStr(r.uid || r.id) % AVATARS.length],
-        team: r.team, baseTeam: r.team, skill: 1, isMe: r.id === 'me' };
+        team: r.team, baseTeam: r.team, skill: 1, isMe: r.id === 'me', staff: !!r.staff };
       OPERATORS.push(o);
       OP_BY_ID[o.id] = o;
     });
@@ -619,7 +619,7 @@
   // Мета = сума часток учасників × мета на людину. Звільнені цього місяця теж мали свою частку.
   function teamGoal(teamId) {
     let w = 0;
-    OPERATORS.forEach(function (o) { if (o.team === teamId) w += memberWeight(o); });
+    OPERATORS.forEach(function (o) { if (o.team === teamId && !o.staff) w += memberWeight(o); }); // керівник у мету не рахується
     if (S && S.roster) Object.keys(S.roster.gone).forEach(function (id) {
       const g = S.roster.gone[id];
       if (g && g.team === teamId && monthKey(g.date) === S.season && OP_BY_ID[id]) w += memberWeight(OP_BY_ID[id]);
@@ -875,14 +875,15 @@
   function takeNotices() { const n = S.notices.slice(); if (n.length) { S.notices = []; save(); } return n; }
 
   // Рейтинг сезону серед усіх операторів (за поінтами сезону)
+  // Рейтинг — лише оператори (керівники й адміни грають, але в топах їх немає)
   function ranking() {
-    return OPERATORS.slice().sort(function (a, b) {
+    return OPERATORS.filter(function (o) { return !o.staff; }).sort(function (a, b) {
       return S.ops[b.id].pts - S.ops[a.id].pts || a.id.localeCompare(b.id);
     }).map(function (op, i) { return { op: op, place: i + 1, pts: S.ops[op.id].pts }; });
   }
   function rankOf(id) { if (!S) return 0; const r = ranking(); for (let i = 0; i < r.length; i++) if (r[i].op.id === id) return i + 1; return 0; }
   function teamRankingOps(teamId) {
-    return teamMembers(teamId).slice().sort(function (a, b) { return S.ops[b.id].pts - S.ops[a.id].pts; })
+    return teamMembers(teamId).filter(function (o) { return !o.staff; }).sort(function (a, b) { return S.ops[b.id].pts - S.ops[a.id].pts; })
       .map(function (op, i) { return { op: op, place: i + 1, pts: S.ops[op.id].pts }; });
   }
   function seasonDaysEntered() { return Object.keys(S.days).filter(function (d) { return monthKey(d) === S.season; }).length; }
@@ -920,7 +921,7 @@
     if (period === 'day') from = last;
     else if (period === 'week') from = last ? addDays(last, -6) : null;
     else if (period === 'month') from = S.season + '-01';
-    const list = OPERATORS.filter(function (o) { return !teamId || o.team === teamId; }).map(function (o) {
+    const list = OPERATORS.filter(function (o) { return !o.staff && (!teamId || o.team === teamId); }).map(function (o) {
       let v = 0;
       if (period === 'all') v = S.ops[o.id].earned || 0;
       else if (from && to) Object.keys(S.days).forEach(function (d) { if (d >= from && d <= to) { const e = S.days[d].entries[o.id]; if (e) v += e.coins; } });
@@ -1035,7 +1036,7 @@
   function tname(o) { const t = TEAMS.find(function (x) { return x.id === o.team; }); return t ? t.name : ''; }
   function activityFeed(record, b) {
     const ent = record.entries;
-    const worked = OPERATORS.filter(function (o) { return ent[o.id]; });
+    const worked = OPERATORS.filter(function (o) { return ent[o.id] && !o.staff; });
     if (!worked.length || !b) return;
     const r = V.rng('act-' + record.date);
     const pick = function (list, n) { return list.map(function (x) { return [r(), x]; }).sort(function (a, c) { return a[0] - c[0]; }).slice(0, n).map(function (x) { return x[1]; }); };
@@ -1811,7 +1812,7 @@
     // дані
     ECON: ECON, TEAMS: TEAMS, get MY_TEAM() { return MY_TEAM; }, OPERATORS: OPERATORS, PRIZES: PRIZES, CHECKPOINTS: CHECKPOINTS,
     // спільний відділ
-    useDept: useDept, isDept: isDept, isPhantom: isPhantom, setMyTeam: setMyTeam, setOpHook: setOpHook, catchUp: catchUp, closeDay: closeDay,
+    useDept: useDept, isDept: isDept, isPhantom: isPhantom, setMyTeam: setMyTeam, isStaff: function (id) { const o = OP_BY_ID[id || 'me']; return !!(o && o.staff); }, setOpHook: setOpHook, catchUp: catchUp, closeDay: closeDay,
     observeNew: observeNew, notifyOp: notifyOp, teamDay: teamDay, teamDayStatus: teamDayStatus, submitTeamDay: submitTeamDay, forceTeamDay: forceTeamDay, takeMail: takeMail, migrateLegacy: migrateLegacy, cityIncome: cityIncome,
     dept: function () { return DEPT; },
     op: function (id) { return OP_BY_ID[id]; }, me: function () { return OP_BY_ID.me; },

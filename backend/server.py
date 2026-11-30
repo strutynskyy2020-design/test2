@@ -760,7 +760,9 @@ async def dept_people(teams, slots):
         people.append({"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind, "team": team,
                        "legacy": int(u.get("balance") or 0) if isinstance(u.get("balance"), (int, float)) else 0})
     people.sort(key=lambda p: p["name"])
-    roster = [{"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]} for p in people if p["kind"] == "operator" and p["team"]]
+    # Гравці: оператори з командою + керівники й адміни з командою (staff — грають, але не в рейтингах і стрічці)
+    roster = [dict({"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]}, **({"staff": True} if p["kind"] != "operator" else {}))
+              for p in people if p["team"] and p["kind"] in ("operator", "manager", "admin")]
     staff = [{"uid": p["uid"], "name": p["name"], "kind": p["kind"], "team": p["team"]} for p in people if p["kind"] in ("manager", "admin")]
     return people, roster, staff
 
@@ -782,7 +784,8 @@ async def dept_context(u: dict):
     now = kyiv_now()
     today = now.strftime("%Y-%m-%d")
     me = {"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind,
-          "team": mep["team"] if mep else None, "operator": kind == "operator" and bool(mep and mep["team"])}
+          "team": mep["team"] if mep else None, "operator": kind == "operator" and bool(mep and mep["team"]),
+          "player": bool(mep and mep["team"] and kind in ("operator", "manager", "admin"))}
     return {"doc": doc, "data": data, "teams": tl, "roster": roster, "staff": staff, "me": me, "today": today,
             "hm": now.strftime("%H:%M"), "writer": can_write(u, kind, data, today)}
 
@@ -1009,7 +1012,7 @@ def apply_act(data, uid, b, ctx):
         return None
 
     auction = data.setdefault("modules", {}).setdefault("auction", {})
-    roster_ids = list(names.keys())
+    roster_ids = [i for i, p in names.items() if not p.get("staff")]   # керівники не в рейтингу й еліті
     if t == "bid":
         lot = next((l for l in auction.get("lots") or [] if l.get("id") == b.get("lot")), None)
         if not lot:

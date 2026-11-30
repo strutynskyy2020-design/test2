@@ -254,6 +254,8 @@
     return LEAGUE_BY_ID.bronze;
   }
   function league(opId) {
+    // Керівник / адмін у спільному відділі грає, але поза рейтингом
+    if (C.isStaff && C.isStaff(opId || 'me')) return Object.assign({ place: 0, off: true }, LEAGUE_BY_ID.bronze);
     // Новий сезон: поки балів 0 — ще без місця (найнижча ліга), а не «#1» за алфавітом
     const st = C.opState(opId || 'me');
     const place = (st && st.pts > 0 && C.rankOf(opId || 'me')) || C.OPERATORS.length;
@@ -262,6 +264,7 @@
   // Наступна ліга і скільки місць до неї
   function nextLeague(opId) {
     const cur = league(opId);
+    if (cur.off) return null;
     const idx = LEAGUES.findIndex(function (l) { return l.id === cur.id; });
     if (idx <= 0) return null;
     const target = LEAGUES[idx - 1];

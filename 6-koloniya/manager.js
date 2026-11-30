@@ -91,7 +91,7 @@
     const m = M();
     if (!isObj(m.drafts[date])) {
       const off = {};
-      members().forEach(function (op) { if (C.absenceOf(op.id, date)) off[op.id] = true; }); // відпустка / лікарняний
+      members().forEach(function (op) { if (C.absenceOf(op.id, date) || op.staff) off[op.id] = true; }); // відпустка / лікарняний; керівник — зазвичай без видач
       m.drafts[date] = { n: {}, off: off, proj: '' };
     }
     return normDraft(m.drafts[date]);

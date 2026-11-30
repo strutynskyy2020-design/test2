@@ -559,7 +559,7 @@ window.Colony.ready(function () {
         // Ліга + таймер сезону
         '<div class="kl-season">' +
           '<button class="kl-league" type="button" data-go="rating">' + G.emblem(lg.id, 46) +
-            '<span class="kl-league-txt"><small>Ліга</small><b>' + esc(lg.name) + '</b><em>#' + lg.place + (nl ? ' · до «' + esc(nl.league.name) + '» ' + nl.places : '') + '</em></span></button>' +
+            '<span class="kl-league-txt"><small>Ліга</small><b>' + esc(lg.off ? 'Поза рейтингом' : lg.name) + '</b><em>' + (lg.off ? 'керівник' : '#' + lg.place) + (nl ? ' · до «' + esc(nl.league.name) + '» ' + nl.places : '') + '</em></span></button>' +
           '<span class="g-timer kl-season-timer" title="До кінця сезону">' + I('clock') + esc(left.text) + '</span>' +
         '</div>' +
         // Новорічна подія (поки ввімкнена новорічна тема)
@@ -608,7 +608,14 @@ window.Colony.ready(function () {
   const ACT_F = [['all', 'Усі'], ['team', 'Моя команда'], ['ach', 'Досягнення'], ['gift', 'Подарунки'], ['auction', 'Аукціон'], ['teams', 'Команди']];
   var actBack = null;        // куди повертає «‹» зі сторінки активності
   let actFilter = 'all';
-  function actItems() { return C.feed().filter(function (f) { return ACT_KINDS.indexOf(f.kind) >= 0 && f.icon !== '➖'; }); }
+  // Активність — лише про операторів: керівники й адміни теж грають, але в стрічці їх немає
+  function actItems() {
+    return C.feed().filter(function (f) {
+      if (ACT_KINDS.indexOf(f.kind) < 0 || f.icon === '➖') return false;
+      const op = f.opId ? C.op(f.opId) : null;
+      return !(op && op.staff);
+    });
+  }
   function actMatch(f, k) {
     if (k === 'all') return true;
     if (k === 'team') { const op = f.opId ? C.op(f.opId) : null; return (op ? op.team : f.team) === C.MY_TEAM; }
@@ -751,7 +758,7 @@ window.Colony.ready(function () {
       '<div class="k-section">' +
         '<div class="kl-page-head"><div class="g-title kl-page-title">Рейтинг</div><span class="g-timer">' + I('clock') + esc(G.seasonLeft().text) + '</span></div>' +
         '<button class="kl-myleague g-r-' + (lg.tier >= 5 ? 'legendary' : lg.tier >= 4 ? 'epic' : 'rare') + '" type="button" data-ptab="ach">' + G.emblem(lg.id, 58) +
-          '<span class="kl-myleague-txt"><small>Моя ліга</small><b>' + esc(lg.name) + '</b><em>#' + lg.place + ' з ' + C.OPERATORS.length + (nl ? ' · до «' + esc(nl.league.name) + '» ' + nl.places + ' ' + V.plural(nl.places, 'місце', 'місця', 'місць') : ' · вершина сезону') + '</em></span>' +
+          '<span class="kl-myleague-txt"><small>Моя ліга</small><b>' + esc(lg.off ? 'Поза рейтингом' : lg.name) + '</b><em>' + (lg.off ? 'керівника не видно в топах' : '#' + lg.place + ' з ' + C.ranking().length) + (nl ? ' · до «' + esc(nl.league.name) + '» ' + nl.places + ' ' + V.plural(nl.places, 'місце', 'місця', 'місць') : lg.off ? '' : ' · вершина сезону') + '</em></span>' +
         '</button>' +
         '<div class="k-filters" data-f="period">' + periods.map(function (p) { return '<button class="k-filter" type="button" data-v="' + p[0] + '" aria-pressed="' + (lb.period === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>' +
         '<div class="k-filters kl-lb-teams" data-f="team"><button class="k-filter k-filter-cyan" type="button" data-v="" aria-pressed="' + !lb.team + '">Усі</button>' +
@@ -860,7 +867,7 @@ window.Colony.ready(function () {
           '<div class="kl-pcard-info">' +
             '<div class="kl-pcard-name">' + esc(me.name) + '</div>' +
             '<div class="kl-pcard-team"><span class="kl-team-dot" style="background:var(--team-' + C.MY_TEAM + ')"></span>' + esc(t.name) + ' · оператор</div>' +
-            '<div class="kl-pcard-league">' + G.emblem(lg.id, 30) + '<b>' + esc(lg.name) + '</b><span>#' + lg.place + '</span></div>' +
+            '<div class="kl-pcard-league">' + G.emblem(lg.id, 30) + '<b>' + esc(lg.off ? 'Поза рейтингом' : lg.name) + '</b><span>' + (lg.off ? '' : '#' + lg.place) + '</span></div>' +
           '</div>' +
         '</div>' +
         '<div class="kl-pcard-xp"><span>LVL ' + lv.level + '</span><span class="kl-rs-xp"><i style="width:' + lv.pct.toFixed(1) + '%"></i></span><span>' + V.fmt(lv.xpInLevel) + '/' + V.fmt(lv.xpForNext) + '</span></div>' +

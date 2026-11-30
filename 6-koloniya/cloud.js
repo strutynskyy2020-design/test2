@@ -532,7 +532,7 @@
       shared.actor = 'me';
     }
     C.useDept({
-      roster: dep.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, name: r.uid === myUid ? user.name : r.name, team: r.team }; }),
+      roster: dep.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, name: r.uid === myUid ? user.name : r.name, team: r.team, staff: !!r.staff }; }),
       teams: dep.teams, me: { team: dep.me.team || team, name: user.name }, today: dep.today,
     });
     deptVersion = dep.version;
@@ -565,9 +565,8 @@
     if (writer) {
       C.catchUp(dept.today, String(dept.now || '').slice(11, 16));
       C.migrateLegacy(dept.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, legacy: r.legacy }; }));
-    } else {
-      C.observeNew();
     }
+    if (!C.isPhantom()) C.observeNew();   // і керівник, який теж грає
     C.takeMail();
     afterShared(st);
     C.save();
@@ -639,7 +638,7 @@
       deptBase = clone(sh);
       lastSharedJson = JSON.stringify(sh);
       overlay(sh);
-      if (!writer) C.observeNew();
+      if (!C.isPhantom()) C.observeNew();
       C.takeMail();
       C.emit('change'); C.emit('requests');
       if (C.refreshView) C.refreshView();
@@ -912,7 +911,7 @@
         return '<option value="' + esc(t.slot) + '"' + (p.team === t.slot ? ' selected' : '') + '>' + esc(t.name) + '</option>';
       }).join('') + '</select></label>' +
       '<button class="k-btn k-btn-primary k-btn-block" type="button" data-u="dept">Зберегти роль і команду</button>' +
-      '<p class="cl-hint cl-hint-left">Оператор — грає й отримує Point за видачі своєї команди. Керівник команди вносить видачі й погоджує призи. Адмін відділу — усе, включно з налаштуваннями.</p></div>';
+      '<p class="cl-hint cl-hint-left">Оператор — грає й отримує Point за видачі своєї команди. Керівник команди вносить видачі й погоджує призи. Адмін відділу — усе, включно з налаштуваннями. Керівник і адмін з командою теж грають (місто, аукціон, подарунки), але їх не видно в рейтингах і стрічці.</p></div>';
   }
   function openUser(u, reload, di) {
     di = di || { teams: [], people: {} };
