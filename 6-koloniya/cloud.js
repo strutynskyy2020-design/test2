@@ -884,7 +884,7 @@
           return '<button class="cl-urow' + (u.disabled ? ' is-off' : '') + '" type="button" data-i="' + i + '">' +
             '<span class="cl-uava" aria-hidden="true">' + esc((u.name || u.email).charAt(0).toUpperCase()) + '</span>' +
             '<span class="cl-umain"><b>' + esc(u.name) + (u.id === user.id ? ' <em>(ви)</em>' : '') + '</b><small>' + esc(u.email) + '</small>' +
-              '<small class="cl-urole">' + esc(roleText(dinfo, u.id)) + '</small>' +
+              '<small class="cl-urole">' + esc(roleText(dinfo, u.id)) + pointsText(u.id) + '</small>' +
               '<small>Вхід: ' + esc(when(u.lastLoginAt)) + '</small></span>' +
             '<span class="cl-utags">' + (u.pending ? '<span class="cl-badge is-new">Нова заявка</span>' : '') + (u.role === 'admin' ? '<span class="cl-badge">Адмін</span>' : '') + (u.disabled ? '<span class="cl-badge is-off">Заблоковано</span>' : '') +
               (u.mustChange ? '<span class="cl-badge is-wait">Тимч. пароль</span>' : '') + '</span>' +
@@ -902,6 +902,11 @@
     if (p.kind === 'operator') return p.team ? 'Оператор · ' + teamName(di, p.team) : 'Оператор · без команди — не в грі';
     if (p.kind === 'manager') return 'Керівник' + (p.team ? ' ' + teamName(di, p.team) : ' · оберіть команду');
     return KIND_NAMES[p.kind] || p.kind;
+  }
+  // Point людини (якщо вона грає у відділі)
+  function pointsText(uid) {
+    const st = C.state && C.opState && C.opState(localId(uid));
+    return st && C.op && C.op(localId(uid)) ? ' · ' + V.fmt((st.coins || 0) - (st.reserved || 0)) + ' Point' : '';
   }
   function deptHtml(di, u) {
     const p = (di.people || {})[u.id] || { kind: 'none', team: null };

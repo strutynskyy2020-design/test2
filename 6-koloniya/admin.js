@@ -28,6 +28,7 @@
   const A = { el: null, vis: false, page: 'home', draft: {}, open: {}, jf: '', team: C.MY_TEAM };
   const PAGES = [
     { id: 'people', title: 'Люди і ролі', icon: 'users', sub: 'Видати керівника чи заступника, права' },
+    { id: 'balances', title: 'Бали учасників', icon: 'coins', sub: 'Point кожного, бали сезону, перенесене зі старої версії' },
     { id: 'points' }, { id: 'auction' }, { id: 'city' }, { id: 'expedition' }, { id: 'prizes' }, { id: 'schedule' },
     { id: 'season' },
     { id: 'journal', title: 'Журнал', icon: 'edit', sub: 'Усі ручні зміни зі скасуванням' },
@@ -277,6 +278,57 @@
         '<p class="ad-note">Демо: видайте роль «' + esc(C.me().name) + '», перейдіть у режим оператора — у шапці зʼявиться щит, і кабінет відкриється з її правами.</p>' +
       '</div>';
   }
+  /* ---------- Бали учасників ---------- */
+  // Усі гравці: Point (вільні й у резерві аукціону), бали сезону, скільки перенесено зі старої версії ÷10
+  function balRows() {
+    const q = String(A.bq || '').trim().toLowerCase();
+    const rows = C.OPERATORS.filter(function (o) { return (!A.bteam || o.team === A.bteam) && (!q || o.name.toLowerCase().indexOf(q) >= 0); })
+      .map(function (o) { const s = C.opState(o.id) || {}; return { op: o, coins: s.coins || 0, res: s.reserved || 0, free: (s.coins || 0) - (s.reserved || 0), pts: s.pts || 0, lg: (C.state.legacy || {})[o.id] || null }; });
+    const by = (A.bsort || 'coins') === 'coins' ? 'free' : A.bsort;
+    rows.sort(function (a, b) {
+      if (by === 'name') return a.op.name.localeCompare(b.op.name, 'uk');
+      return (b[by] - a[by]) || a.op.name.localeCompare(b.op.name, 'uk');
+    });
+    return rows;
+  }
+  function balListHtml() {
+    const rows = balRows();
+    if (!rows.length) return '<div class="k-empty">Нікого не знайдено</div>';
+    return '<div class="k-card k-card-tight"><div class="k-list">' + rows.map(function (r) {
+      const t = C.team(r.op.team);
+      const sub = [t ? t.name : '', 'сезон: ' + V.fmt(r.pts) + ' ' + pl(r.pts, 'бал', 'бали', 'балів')];
+      if (r.res) sub.push('ще ' + V.fmt(r.res) + ' у ставках');
+      if (r.lg && r.lg.from) sub.push('перенесено ' + V.fmt(r.lg.from) + ' → ' + V.fmt(r.lg.to));
+      return '<button class="k-row ad-person ad-bal" type="button" data-bal="' + esc(r.op.id) + '">' + frame(r.op, 38) +
+        '<div class="k-row-main"><div class="k-row-title">' + esc(r.op.name) + (r.op.staff ? ' <small class="ad-me-tag">керівник</small>' : '') + '</div>' +
+          '<div class="k-row-sub">' + esc(sub.join(' · ')) + '</div></div>' +
+        '<div class="ad-bal-side"><b>' + V.fmt(r.coins - r.res) + '</b><small>Point</small></div></button>';
+    }).join('') + '</div></div>';
+  }
+  function renderBalances() {
+    const all = C.OPERATORS.map(function (o) { return C.opState(o.id) || {}; });
+    let total = 0, res = 0;
+    all.forEach(function (s) { total += s.coins || 0; res += s.reserved || 0; });
+    const n = all.length;
+    const moved = Object.keys(C.state.legacy || {}).filter(function (k) { return C.state.legacy[k].to > 0; }).length;
+    const chip = function (attr, v, label, on) { return '<button class="k-filter" type="button" ' + attr + '="' + v + '" aria-pressed="' + on + '">' + esc(label) + '</button>'; };
+    A.el.innerHTML = backHtml('Бали учасників', 'Адмін відділу') +
+      '<div class="k-section"><div class="k-card ad-econ"><div class="ad-stats">' +
+        stat('Point в обігу', V.fmt(total), n + ' ' + pl(n, 'гравець', 'гравці', 'гравців')) +
+        stat('Середній баланс', V.fmt(n ? Math.round(total / n) : 0), 'Point на людину') +
+        stat('У резерві', V.fmt(res), 'ставки на аукціоні') +
+        stat('Перенесено', String(moved), 'зі старої версії ÷10') +
+      '</div></div></div>' +
+      '<div class="k-section"><div class="k-filters">' + chip('data-bteam', '', 'Усі', !A.bteam) +
+        C.TEAMS.map(function (t) { return chip('data-bteam', t.id, t.name, A.bteam === t.id); }).join('') + '</div>' +
+        '<input class="mg-input ad-bal-q" type="search" data-bq placeholder="Пошук за імʼям" value="' + esc(A.bq || '') + '" autocomplete="off">' +
+        '<div class="k-filters ad-bal-sort">' + chip('data-bsort', 'coins', 'За Point', (A.bsort || 'coins') === 'coins') + chip('data-bsort', 'pts', 'За балами сезону', A.bsort === 'pts') + chip('data-bsort', 'name', 'За імʼям', A.bsort === 'name') + '</div>' +
+        '<div class="ad-bal-list">' + balListHtml() + '</div>' +
+        '<p class="ad-note">Point — вільний баланс (те, що людина бачить у себе); «у ставках» — зарезервовано на аукціоні. Бали сезону — за видачі, з них рейтинг. Натисніть людину, щоб нарахувати чи списати Point.</p>' +
+      '</div>';
+    const q = A.el.querySelector('[data-bq]');
+    if (q) q.oninput = function () { A.bq = q.value; const box = A.el.querySelector('.ad-bal-list'); if (box) box.innerHTML = balListHtml(); };
+  }
   function openRole(id) {
     const op = C.op(id);
     if (!op) return;
@@ -350,6 +402,7 @@
     const p = A.page;
     if (p === 'home') renderHome();
     else if (p === 'people') renderPeople();
+    else if (p === 'balances') renderBalances();
     else if (p === 'journal') renderJournal();
     else renderSection(p);
     if (A.keepScroll) { window.scrollTo(0, y); A.keepScroll = false; }
@@ -395,7 +448,7 @@
     });
   }
   function onClick(e) {
-    const t = e.target && e.target.closest ? e.target.closest('button[data-page],button[data-act],[data-step],[data-bool],[data-team],[data-person],[data-jf],[data-undo],[data-undate],[data-adddate]') : null;
+    const t = e.target && e.target.closest ? e.target.closest('button[data-page],button[data-act],[data-step],[data-bool],[data-team],[data-person],[data-jf],[data-undo],[data-undate],[data-adddate],[data-bal],[data-bteam],[data-bsort]') : null;
     if (!t || !A.el.contains(t) || t.disabled) return;
     if (t.hasAttribute('data-page')) { haptic(6); go(t.getAttribute('data-page')); return; }
     if (t.hasAttribute('data-step')) {
@@ -406,6 +459,9 @@
     }
     if (t.hasAttribute('data-bool')) { const k = t.getAttribute('data-bool'); setDraft(k, !val(C.cfgField(k))); haptic(6); rerender(); return; }
     if (t.hasAttribute('data-team')) { A.team = t.getAttribute('data-team'); rerender(); return; }
+    if (t.hasAttribute('data-bteam')) { A.bteam = t.getAttribute('data-bteam'); haptic(5); rerender(); return; }
+    if (t.hasAttribute('data-bsort')) { A.bsort = t.getAttribute('data-bsort'); haptic(5); rerender(); return; }
+    if (t.hasAttribute('data-bal')) { haptic(6); if (C.mgr && C.can('points')) C.mgr.openPoints(t.getAttribute('data-bal')); return; }
     if (t.hasAttribute('data-person')) { openRole(t.getAttribute('data-person')); return; }
     if (t.hasAttribute('data-jf')) { A.jf = t.getAttribute('data-jf'); rerender(); return; }
     if (t.hasAttribute('data-undo')) {
@@ -481,7 +537,7 @@
   ['change', 'roles', 'roster', 'config'].forEach(function (ev) {
     C.on(ev, function () {
       if (!A.el || !A.vis) return;
-      if (A.page === 'home' || A.page === 'people' || A.page === 'journal' || (A.page === 'season' && !Object.keys(A.draft).length)) {
+      if (A.page === 'home' || A.page === 'people' || A.page === 'balances' || A.page === 'journal' || (A.page === 'season' && !Object.keys(A.draft).length)) {
         clearTimeout(A.t); A.t = setTimeout(rerender, 30);
       }
     });
