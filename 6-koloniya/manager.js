@@ -256,7 +256,243 @@
      ========================================================== */
   const E = { form: null, showErrors: false, justSaved: null };
 
-  function renderEntry() {
+
+  /* ==========================================================
+     1. НАРАХУВАННЯ БАЛІВ — понеділок, середа, пʼятниця
+     Керівник пише готове число балів кожному (без норми, відсотків і проекції).
+     Не встиг у свій день — вносить пізніше, поки триває сезон. Кожна команда — окремо, одразу.
+     Внести ще раз = виправити (Point перераховуються).
+     ========================================================== */
+  const PE = { slot: null, edit: null, key: null, vals: {}, showErr: false };
+  const WD_SHORT = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  function peSlot() {
+    const all = C.slots(), pend = C.pendingSlots(entryTeam());
+    if (PE.slot && all.indexOf(PE.slot) >= 0) return PE.slot;
+    return pend.length ? pend[pend.length - 1] : (all[all.length - 1] || null);
+  }
+  function peInit(slot) {
+    const key = slot + '|' + entryTeam();
+    if (PE.key === key) return;
+    PE.key = key; PE.vals = {}; PE.showErr = false;
+    const rec = C.day(slot);
+    members().forEach(function (op) {
+      const e = rec && rec.entries ? rec.entries[op.id] : undefined;
+      if (e) PE.vals[op.id] = e.pts;
+      else if (e === null && C.slotDone(slot, entryTeam())) PE.vals[op.id] = null;     // уже вносили — «без балів»
+      else if (op.staff || C.absenceOf(op.id, slot)) PE.vals[op.id] = null;           // керівник / відпустка
+    });
+  }
+  function peSum() {
+    let sum = 0, n = 0, filled = 0;
+    members().forEach(function (op) {
+      const v = PE.vals[op.id];
+      if (v !== undefined) filled++;
+      if (v > 0) { sum += v; n++; }
+    });
+    return { sum: sum, n: n, filled: filled, total: members().length };
+  }
+  function slotsHtml(slot) {
+    const all = C.slots();
+    const pend = C.pendingSlots(entryTeam());
+    const rs = C.seasonReset();
+    return '<div class="k-section"><div class="k-card mg-slots"><div class="mg-board-head"><b>Дні нарахувань</b><span>' +
+        (pend.length ? 'не внесено: ' + pend.length : 'усе внесено') + '</span></div>' +
+      (all.length ? '<div class="mg-slot-row">' + all.map(function (d) {
+        const done = C.slotDone(d, entryTeam());
+        return '<button class="mg-slot' + (done ? ' is-done' : ' is-wait') + (d === slot ? ' is-on' : '') + '" type="button" data-pslot="' + d + '" aria-pressed="' + (d === slot) + '">' +
+          '<b>' + WD_SHORT[C.weekday(d)] + '</b><small>' + shortDate(d) + '</small><i aria-hidden="true">' + (done ? '✓' : '•') + '</i></button>';
+      }).join('') + '</div>' : '') +
+      '<div class="mg-board-note">Бали вносяться в понеділок, середу й пʼятницю. Не встигли — внесіть пізніше, до кінця сезону (' +
+        esc(C.fmtDate(rs.date, { weekday: false })) + ' о ' + esc(rs.time) + ').</div></div></div>';
+  }
+  function peBoardHtml(slot) {
+    const st = C.slotStatus(slot);
+    if (st.length < 2) return '';
+    const n = st.filter(function (x) { return x.done; }).length;
+    return '<div class="k-section"><div class="k-card mg-board"><div class="mg-board-head"><b>Команди за ' + esc(shortDate(slot)) + '</b><span>' + n + ' з ' + st.length + '</span></div>' +
+      '<div class="mg-board-row">' + st.map(function (x) {
+        return '<span class="mg-bchip' + (x.done ? ' is-done' : '') + (x.team === entryTeam() ? ' is-mine' : '') + '"><b>' + esc(C.team(x.team).name) + '</b><small>' + (x.done ? (x.at ? hhmm(x.at) : '✓') : 'чекаємо') + '</small></span>';
+      }).join('') + '</div>' +
+      '<div class="mg-board-note">Кожна команда вносить свої бали — чекати інших не треба, Point нараховуються одразу.</div>' +
+      (C.rights() === 'admin' && n < st.length ? '<button class="k-btn k-btn-ghost k-btn-sm mg-board-btn" type="button" data-act="remind" data-teams="' +
+        esc(st.filter(function (x) { return !x.done; }).map(function (x) { return C.team(x.team).name; }).join(', ')) + '">' + I('bell', 16) + 'Нагадати</button>' : '') +
+    '</div></div>';
+  }
+  function peRowHtml(op) {
+    const v = PE.vals[op.id];
+    const off = v === null;
+    const err = PE.showErr && v === undefined;
+    return '<div class="mg-row' + (off ? ' is-off' : '') + (err ? ' is-err' : '') + '" role="listitem" data-prow="' + op.id + '">' +
+      '<div class="mg-row-l1">' + frame(op, 40) +
+        '<div class="mg-row-name"><b>' + esc(lastName(op)) + '</b> ' + esc(op.first) + (op.staff ? ' <small class="mg-tag">керівник</small>' : '') + absTag(op) + '</div>' +
+        '<span class="mg-pct' + (v > 0 ? ' is-ok' : ' is-empty') + '" data-ppts>' + (v > 0 ? '+' + V.fmt(v) : off ? '—' : '') + '</span></div>' +
+      '<div class="mg-row-l2">' +
+        '<button class="mg-off" type="button" data-poff="' + op.id + '" aria-pressed="' + off + '" aria-label="Без балів: ' + esc(op.name) + '">Без балів</button>' +
+        '<div class="mg-step">' +
+          '<button class="mg-step-btn" type="button" data-pstep="-10" data-id="' + op.id + '" aria-label="−10: ' + esc(op.name) + '"' + (off ? ' disabled' : '') + '>' + I('minus', 22) + '</button>' +
+          '<input class="mg-inp mg-pinp" data-pid="' + op.id + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" enterkeyhint="next" ' +
+            'aria-label="Бали: ' + esc(op.name) + '" value="' + (v > 0 ? v : '') + '"' + (off ? ' disabled' : '') + '>' +
+          '<button class="mg-step-btn is-plus" type="button" data-pstep="10" data-id="' + op.id + '" aria-label="+10: ' + esc(op.name) + '"' + (off ? ' disabled' : '') + '>' + I('plus', 22) + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+  function peBarText() {
+    const t = peSum();
+    return 'Заповнено ' + t.filled + ' з ' + t.total + ' · разом <b>' + V.fmt(t.sum) + '</b> ' + pl(t.sum, 'бал', 'бали', 'балів');
+  }
+  function peDoneHtml(slot) {
+    const rec = C.day(slot);
+    const info = C.slotInfo(slot, entryTeam());
+    const rows = members().map(function (op) { const e = rec && rec.entries ? rec.entries[op.id] : null; return { op: op, pts: e ? e.pts : 0 }; })
+      .sort(function (a, b) { return b.pts - a.pts; });
+    let sum = 0, n = 0;
+    rows.forEach(function (r) { if (r.pts > 0) { sum += r.pts; n++; } });
+    const pend = pendingReqs().length;
+    return '<div class="k-section"><div class="k-card k-card-violet mg-pc mg-done">' +
+        '<div class="mg-pc-head"><span class="mg-pc-ico">' + I('check', 28) + '</span>' +
+          '<div class="mg-pc-txt"><div class="mg-pc-title">Нараховано</div><div class="mg-pc-sub">' + esc(C.team(entryTeam()).name) + ' · ' + V.fmt(sum) + ' ' + pl(sum, 'бал', 'бали', 'балів') + ' · ' + n + ' ' + pl(n, 'людина', 'людини', 'людей') +
+            (info && info.by ? ' · ' + esc(info.by) + (info.at ? ', ' + hhmm(info.at) : '') : '') + '</div></div></div>' +
+      '</div></div>' +
+      '<div class="k-section"><div class="k-card k-card-tight"><div class="k-list">' + rows.map(function (r) {
+        return '<div class="k-row">' + frame(r.op, 34) + '<div class="k-row-main"><div class="k-row-title">' + esc(r.op.name) + '</div></div>' +
+          '<b class="mg-pts' + (r.pts ? '' : ' is-zero') + '">' + (r.pts ? '+' + V.fmt(r.pts) : '—') + '</b></div>';
+      }).join('') + '</div></div></div>' +
+      '<div class="k-section mg-actions">' +
+        (pend ? '<button class="k-btn k-btn-primary k-btn-block" type="button" data-act="go-req">' + I('check', 20) + 'Погодити запити · ' + pend + '</button>' : '') +
+        '<button class="k-btn k-btn-ghost k-btn-block" type="button" data-pact="edit">' + I('edit', 18) + 'Змінити бали за ' + esc(shortDate(slot)) + '</button>' +
+      '</div>';
+  }
+  function renderPoints() {
+    const v = VW.manager, el = v.el;
+    if (!el) return;
+    v.dirty = false;
+    E.form = null;
+    const team = C.team(entryTeam());
+    const slot = peSlot();
+    let html = teamPick() +
+      '<div class="k-section mg-head"><div class="k-eyebrow">Нарахування балів · ' + esc(team ? team.name : '') + '</div>' +
+      '<h1 class="k-page-title mg-title">' + (slot ? esc(C.fmtDate(slot)) : 'Днів ще не було') + '</h1></div>' + slotsHtml(slot);
+    if (!slot) { el.innerHTML = html + '<div class="k-section"><div class="k-empty">У цьому сезоні ще не було понеділка, середи чи пʼятниці.</div></div>'; el._mgHtml = null; return; }
+    if (C.slotDone(slot, entryTeam()) && PE.edit !== slot) { el.innerHTML = html + peBoardHtml(slot) + peDoneHtml(slot); el._mgHtml = null; return; }
+    peInit(slot);
+    E.rowDate = slot;
+    const amend = C.slotDone(slot, entryTeam());
+    html += peBoardHtml(slot) +
+      '<div class="k-section mg-quick">' +
+        (amend ? '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-pact="cancel">' + I('x', 16) + 'Скасувати</button>' : '') +
+        (C.isDept() ? '' : '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-pact="demo">' + I('sparkle', 16) + 'Демо-бали</button>') +
+        '<button class="k-btn k-btn-ghost k-btn-sm" type="button" data-pact="zero">Решті — без балів</button>' +
+      '</div>' +
+      '<div class="mg-list" role="list" aria-label="Бали за ' + esc(C.fmtDate(slot)) + '">' + members().map(peRowHtml).join('') + '</div>' +
+      '<div class="mg-bar" id="mg-bar"><div class="mg-bar-info"><div class="mg-bar-count" data-pbar>' + peBarText() + '</div></div>' +
+        '<button class="k-btn k-btn-primary mg-bar-btn" type="button" data-pact="save">' + (amend ? 'Зберегти' : 'Нарахувати') + '</button></div>';
+    el.innerHTML = html;
+    el._mgHtml = null;
+  }
+  function peSetRow(id) {
+    const el = VW.manager.el;
+    const row = el && el.querySelector('[data-prow="' + id + '"]');
+    if (!row) return;
+    const v = PE.vals[id], off = v === null;
+    row.classList.toggle('is-off', off);
+    row.classList.toggle('is-err', PE.showErr && v === undefined);
+    const inp = row.querySelector('.mg-pinp');
+    if (inp && document.activeElement !== inp) inp.value = v > 0 ? v : '';
+    row.querySelectorAll('.mg-step-btn, .mg-pinp').forEach(function (b) { b.disabled = off; });
+    const offb = row.querySelector('[data-poff]');
+    if (offb) offb.setAttribute('aria-pressed', String(off));
+    const pp = row.querySelector('[data-ppts]');
+    if (pp) { pp.textContent = v > 0 ? '+' + V.fmt(v) : off ? '—' : ''; pp.className = 'mg-pct' + (v > 0 ? ' is-ok' : ' is-empty'); }
+    const bar = el.querySelector('[data-pbar]');
+    if (bar) bar.innerHTML = peBarText();
+  }
+  function peSubmit() {
+    const slot = peSlot();
+    if (!slot) return;
+    const list = members();
+    const empty = list.filter(function (op) { return PE.vals[op.id] === undefined; });
+    if (empty.length) {
+      PE.showErr = true;
+      list.forEach(function (op) { peSetRow(op.id); });
+      V.toast('Впишіть бали або «Без балів» для ' + empty.length + ' ' + pl(empty.length, 'людини', 'людей', 'людей') + ' (кнопка «Решті — без балів»)', 'danger', 4000);
+      return;
+    }
+    const t = peSum();
+    const big = list.filter(function (op) { return PE.vals[op.id] > 500; }).map(function (op) { return shortLF(op) + ' — ' + V.fmt(PE.vals[op.id]); });
+    const amend = C.slotDone(slot, entryTeam());
+    V.modal({
+      title: (amend ? 'Змінити бали за ' : 'Нарахувати за ') + C.fmtDate(slot, { weekday: false }) + '?',
+      body: '<div class="mg-sheet"><div class="mg-sheet-line">' + esc(C.team(entryTeam()).name) + ': <b>' + V.fmt(t.sum) + '</b> ' + pl(t.sum, 'бал', 'бали', 'балів') + ' · ' + t.n + ' ' + pl(t.n, 'людина', 'людини', 'людей') + '</div>' +
+        (big.length ? '<div class="mg-warn">⚠️ Перевірте великі числа: ' + esc(big.join('; ')) + '</div>' : '') +
+        '<p class="mg-lead">' + (amend ? 'Point перерахуються за новими числами.' : 'Оператори одразу отримають Point.') + '</p></div>',
+      actions: [{ label: 'Назад', kind: 'ghost', value: false }, { label: amend ? 'Зберегти' : 'Нарахувати', kind: 'primary', value: true }],
+      onClose: function (ok) {
+        if (ok !== true) return;
+        const vals = {};
+        list.forEach(function (op) { vals[op.id] = PE.vals[op.id] > 0 ? PE.vals[op.id] : null; });
+        const res = C.enterDay(slot, vals, 0, { team: entryTeam(), by: 'manager' });
+        if (!res) { V.toast('Не вдалося зберегти — цей день уже не в поточному сезоні', 'danger'); renderEntry(); return; }
+        PE.edit = null; PE.key = null; PE.slot = null;
+        C.save();
+        haptic([12, 40, 12]);
+        V.toast('📥 ' + esc(C.team(entryTeam()).name) + ': ' + (amend ? 'бали змінено' : 'нараховано ' + V.fmt(t.sum) + ' ' + pl(t.sum, 'бал', 'бали', 'балів')), 'success', 3600);
+        if (!amend) setTimeout(function () { try { V.confetti(50); } catch (e) { /* ignore */ } }, 250);
+        renderEntry();
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { /* ignore */ }
+      },
+    });
+  }
+  function bindPoints(el) {
+    el.addEventListener('click', function (e) {
+      const t = e.target && e.target.closest ? e.target.closest('[data-pslot],[data-poff],[data-pstep],[data-pact]') : null;
+      if (!t || !el.contains(t)) return;
+      if (t.hasAttribute('data-pslot')) { PE.slot = t.getAttribute('data-pslot'); PE.edit = null; haptic(6); renderEntry(); return; }
+      if (t.hasAttribute('data-poff')) { const id = t.getAttribute('data-poff'); PE.vals[id] = PE.vals[id] === null ? undefined : null; peSetRow(id); haptic(5); return; }
+      if (t.hasAttribute('data-pstep')) {
+        const id = t.getAttribute('data-id');
+        const cur = PE.vals[id] > 0 ? PE.vals[id] : 0;
+        const nv = Math.max(0, Math.min(C.ECON.ENTRY_MAX, cur + Number(t.getAttribute('data-pstep'))));
+        PE.vals[id] = nv > 0 ? nv : undefined;
+        peSetRow(id); haptic(4);
+        return;
+      }
+      switch (t.getAttribute('data-pact')) {
+        case 'save': haptic(10); peSubmit(); break;
+        case 'edit': PE.edit = peSlot(); PE.key = null; haptic(6); renderEntry(); break;
+        case 'cancel': PE.edit = null; PE.key = null; renderEntry(); break;
+        case 'zero': members().forEach(function (op) { if (PE.vals[op.id] === undefined) { PE.vals[op.id] = null; peSetRow(op.id); } }); break;
+        case 'demo': {
+          const r = V.rng('demo-pts-' + peSlot() + Date.now());
+          members().forEach(function (op) { if (!op.staff) PE.vals[op.id] = Math.round((40 + r() * 160) / 10) * 10; peSetRow(op.id); });
+          break;
+        }
+        default: break;
+      }
+    });
+    el.addEventListener('keydown', function (e) {
+      const t = e.target;
+      if (!t || !t.classList || !t.classList.contains('mg-pinp') || e.key !== 'Enter') return;
+      e.preventDefault();
+      const all = Array.prototype.slice.call(el.querySelectorAll('.mg-pinp:not([disabled])'));
+      const nx = all[all.indexOf(t) + 1];
+      if (nx) nx.focus(); else t.blur();
+    });
+    el.addEventListener('input', function (e) {
+      const t = e.target;
+      if (!t || !t.classList || !t.classList.contains('mg-pinp')) return;
+      const id = t.getAttribute('data-pid');
+      const digits = String(t.value || '').replace(/\D/g, '').slice(0, 4);
+      if (digits !== t.value) t.value = digits;
+      const n = digits === '' ? undefined : Math.min(C.ECON.ENTRY_MAX, Number(digits));
+      PE.vals[id] = n > 0 ? n : (digits === '' ? undefined : null);
+      peSetRow(id);
+    });
+  }
+
+  function renderEntry() { renderPoints(); }
+  // Стара форма «видачі за вчора» (норма дня, проекція, відсотки) — більше не використовується
+  function renderEntryOld() {
     const v = VW.manager, el = v.el;
     if (!el) return;
     v.dirty = false;
@@ -836,8 +1072,9 @@
   function remindTeams(names) {
     if (C.isDept() && C.cloud && C.cloud.dept) {
       const dep = C.cloud.dept();
-      const wait = C.teamDayStatus(C.yesterday()).filter(function (x) { return !x.done; }).map(function (x) { return x.team; });
-      (dep.staff || []).forEach(function (s) { if (s.kind === 'manager' && wait.indexOf(s.team) >= 0) C.notifyOp(s.uid, '⏰', 'Внесіть видачі за ' + C.fmtDate(C.yesterday()) + ' — решта команд уже чекає.', { title: 'Нагадування', go: 'manager' }); });
+      const d = peSlot();
+      const wait = C.slotStatus(d).filter(function (x) { return !x.done; }).map(function (x) { return x.team; });
+      (dep.staff || []).forEach(function (s) { if (s.kind === 'manager' && wait.indexOf(s.team) >= 0) C.notifyOp(s.uid, '⏰', 'Внесіть бали за ' + C.fmtDate(d) + ' — день нарахувань.', { title: 'Нагадування', go: 'manager' }); });
       C.save();
     }
     V.toast('🔔 Нагадування надіслано: ' + esc(names), 'success');
@@ -1191,9 +1428,10 @@
   /* ==========================================================
      3. КОМАНДА
      ========================================================== */
-  // 7 останніх внесених днів: стовпчик = % від норми, крапка — вихідний
+  // 7 останніх нарахувань: стовпчик = бали (200 — повна висота, лінія — 100), риска — без балів
+  function avgPts(id, n) { const h = opHist(id).slice(-(n || 5)); return h.length ? Math.round(h.reduce(function (a, x) { return a + (x.pts || 0); }, 0) / h.length) : 0; }
   function spark(id, days) {
-    const bw = 4, gap = 2, H = 16, W = 7 * bw + 6 * gap, max = 1.5;
+    const bw = 4, gap = 2, H = 16, W = 7 * bw + 6 * gap, max = 2;
     const pad = 7 - days.length;
     let s = '<svg class="mg-spark" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' +
       '<line class="mg-spark-ref" x1="0" x2="' + W + '" y1="' + (H - H / max).toFixed(1) + '" y2="' + (H - H / max).toFixed(1) + '"/>';
@@ -1202,15 +1440,15 @@
       const rec = days[i - pad];
       const e = rec && rec.entries[id];
       if (!e) { s += '<rect class="mg-spark-off" x="' + x + '" y="' + (H - 2) + '" width="' + bw + '" height="2" rx="1"/>'; continue; }
-      const h = Math.max(2, Math.min(1, (e.eff || 0) / max) * H);
-      s += '<rect class="mg-spark-' + tone(e.eff || 0) + '" x="' + x + '" y="' + (H - h).toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" rx="1.5"/>';
+      const h = Math.max(2, Math.min(1, (e.pts || 0) / 200) * H);
+      s += '<rect class="mg-spark-' + ((e.pts || 0) > 0 ? 'ok' : 'low') + '" x="' + x + '" y="' + (H - h).toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" rx="1.5"/>';
     }
     return s + '</svg>';
   }
   function expeditionOpen() {
     return C.views.some(function (v) { return v.id === 'expedition' && (!v.roles || v.roles.indexOf('manager') >= 0); });
   }
-  function isLow(id) { return opHist(id).length >= 3 && C.avgEff(id, 5) < LOW_EFF; }
+  function isLow() { return false; }   // без норми «відстає» не визначаємо
   function renderTeam(el) {
     if (!el) return;
     const t = C.myTeam();
@@ -1225,11 +1463,11 @@
     const card =
       '<div class="k-card k-card-violet mg-pc">' +
         '<div class="mg-pc-head"><span class="mg-pc-ico">' + I('target', 28) + '</span>' +
-          '<div class="mg-pc-txt"><div class="mg-pc-title">Результат</div><div class="mg-pc-sub">ціль дня 100%</div></div>' +
+          '<div class="mg-pc-txt"><div class="mg-pc-title">Бали команди</div><div class="mg-pc-sub">нарахування в пн, ср, пт</div></div>' +
           (expeditionOpen() ? '<button class="mg-pc-go" type="button" data-act="go-exp" aria-label="Експедиція команди">' + I('chevronR', 24) + '</button>' : '') +
         '</div>' +
         cols([
-          { lbl: last === C.yesterday() ? 'Вчора' : (last ? shortDate(last) : 'Вчора'), val: st && st.worked ? C.pct(st.avgEff) : '—', sub: 'ціль 100%', tone: st && st.worked ? tone(st.avgEff) : '' },
+          { lbl: last ? shortDate(last) : 'Останнє', val: st && st.worked ? V.fmt(st.pts) : '—', sub: st && st.worked ? 'балів · ' + st.worked + ' ' + pl(st.worked, 'людина', 'людини', 'людей') : 'ще не було' },
           { lbl: 'Мета', val: Math.floor(ti.pct) + '%', sub: 'місяця' },
           { lbl: 'Місце', val: ti.place + '<small>/' + ti.teams + '</small>', sub: 'команд' },
         ]) +
@@ -1239,7 +1477,7 @@
     const rows = lb.map(function (r) {
       const op = r.op;
       const h = opHist(op.id);
-      const eff = C.avgEff(op.id, 5);
+      const avg = avgPts(op.id, 5);
       const low = isLow(op.id);
       return '<button class="mg-op' + (r.place === 1 && r.value > 0 ? ' is-top' : '') + (low ? ' is-low' : '') + '" type="button" data-op="' + op.id + '">' +
         (r.place <= 3 && r.value > 0 ? '<span class="mg-place is-medal">' + medal[r.place - 1] + '</span>' : '<span class="mg-place">' + r.place + '</span>') +
@@ -1247,7 +1485,7 @@
         '<span class="mg-op-main">' +
           '<span class="mg-op-l1"><span class="mg-op-name">' + esc(fullLF(op)) + '</span>' +
             (low ? '<span class="mg-support" title="Підтримати">' + I('heart', 12) + '<span>Підтримати</span></span>' : '') + '</span>' +
-          '<span class="mg-op-l2"><span class="mg-op-pct is-' + (h.length ? tone(eff) : 'none') + '">' + (h.length ? C.pct(eff) : '—') + '</span>' + spark(op.id, days) + '</span>' +
+          '<span class="mg-op-l2"><span class="mg-op-pct is-' + (h.length ? 'ok' : 'none') + '" title="Середнє за нарахування">' + (h.length ? '~' + V.fmt(avg) : '—') + '</span>' + spark(op.id, days) + '</span>' +
           '<span class="mg-op-pts">' + coin() + V.fmt(r.value) + '</span>' +
         '</span>' +
       '</button>';
@@ -1321,14 +1559,14 @@
     const hist = opHist(id);
     const lb = C.leaderboard('month', C.MY_TEAM);
     const me = lb.find(function (r) { return r.op.id === id; });
-    const eff = C.avgEff(id, 5);
+    const avg = avgPts(id, 5);
     const reqs = C.requests({ opId: id }).slice(0, 5);
     const pendN = reqs.filter(function (r) { return r.status === 'pending'; }).length;
     const days = hist.slice(-7).reverse().map(function (h) {
       const rec = C.day(h.d);
       const e = rec && rec.entries[id];
       return '<div class="k-row"><div class="k-row-main"><div class="k-row-title">' + esc(C.fmtDate(h.d)) + '</div>' +
-        '<div class="k-row-sub">' + (e ? e.i + ' ' + vid(e.i) + ' · ' : '') + (rec ? 'норма ' + C.fmt1(rec.norm) : '') + '</div></div>' + pctChip(h.eff || 0) + '</div>';
+        '<div class="k-row-sub">' + (e ? 'нарахування' : 'без балів') + '</div></div><b class="mg-pts' + (e ? '' : ' is-zero') + '">' + (e ? '+' + V.fmt(e.pts) : '—') + '</b></div>';
     }).join('');
     const prizes = reqs.map(function (r) {
       return '<div class="k-row mg-hist-row"><span class="mg-req-ico is-sm">' + prizePic(r, 36) + '</span><div class="k-row-main"><div class="k-row-title">' + esc(r.title) + '</div>' +
@@ -1342,15 +1580,15 @@
         '<div class="mg-sheet">' +
           '<div class="mg-sheet-top">' + frame(op, 72, { lvl: true }) + '<div class="mg-sheet-sub"><b>' + (me ? me.place : '—') + ' місце</b><span>' + esc(C.myTeam().name) + (op.isMe ? ' · демо-гравець' : '') + '</span></div></div>' +
           cols([
-            { lbl: '5 днів', val: hist.length ? C.pct(eff) : '—', sub: 'середнє', tone: hist.length ? tone(eff) : '' },
-            { lbl: 'Point', val: V.fmt(me ? me.value : 0), sub: 'місяць' },
-            { lbl: 'Серія', val: '🔥' + (s.streak || 0), sub: 'днів ≥ 100%' },
+            { lbl: 'Середнє', val: hist.length ? V.fmt(avg) : '—', sub: 'балів за раз' },
+            { lbl: 'Бали', val: V.fmt(me ? me.value : 0), sub: 'цей місяць' },
+            { lbl: 'Point', val: V.fmt(C.available(id)), sub: 'вільні' },
           ]) +
           (low ? '<div class="mg-tip">💬 ' + esc(tip) + '</div>' : '') +
           '<div id="mg-kudos">' + kudosHtml(op) + '</div>' +
           (C.can('points') ? '<button class="k-btn k-btn-ghost k-btn-block mg-adj-btn" type="button" data-act="adj">' + I('coins', 18) + 'Point ± · баланс ' + V.fmt(C.available(id)) + '</button>' : '') +
-          '<div class="mg-sec">Останні дні</div>' +
-          (days ? '<div class="k-list">' + days + '</div>' : '<div class="k-empty">Ще немає робочих днів.</div>') +
+          '<div class="mg-sec">Останні нарахування</div>' +
+          (days ? '<div class="k-list">' + days + '</div>' : '<div class="k-empty">Ще не було нарахувань.</div>') +
           '<div class="mg-sec">Призи</div>' +
           (prizes ? '<div class="k-list">' + prizes + '</div>' : '<div class="k-empty">Запитів ще не було.</div>') +
         '</div>',
@@ -1868,10 +2106,10 @@
   C.registerView({
     id: 'manager', title: 'Внесення видач', tab: 'Внесення', svg: 'inbox', icon: '📥', order: 5, roles: ['manager'], need: 'enter',
     init: init,
-    mount: function (el) { bindEntry(el); mountView('manager', el); },
+    mount: function (el) { bindEntry(el); bindPoints(el); mountView('manager', el); },
     show: function () { showView('manager'); },
     hide: function () { hideView('manager'); flushSave(); },
-    badge: function () { try { return C.isEntered(C.yesterday()) ? null : '!'; } catch (e) { return null; } },
+    badge: function () { try { return C.pendingSlots(C.MY_TEAM).length ? '!' : null; } catch (e) { return null; } },
   });
   C.registerView({
     id: 'mgr-requests', title: 'Запити', tab: 'Запити', svg: 'check', icon: '✅', order: 6, roles: ['manager'], need: 'requests',

@@ -198,11 +198,12 @@
     V.confirm('Перемотати до кінця місяця?', 'Демо: дані за кожен день до ' + esc(C.fmtDate(C.addDays(rs.date, -1), { weekday: false })) + ' буде внесено автоматично. Потім натисніть «Завершити сезон» або «Наступний день».', 'Перемотати').then(function (ok) {
       if (!ok) return;
       let guard = 0;
-      while (!C.state.seasonEndPending && guard++ < 40) {
-        if (!C.isEntered(C.yesterday()) && !C.isHoliday(C.yesterday())) C.autoEnter();
-        if (C.state.seasonEndPending) break;
+      // Демо: кожен день нарахувань до кінця місяця — бали всім командам
+      while (C.monthKey(C.addDays(C.today(), 1)) === C.state.season && guard++ < 40) {
+        while (C.pendingSlots(C.MY_TEAM).length) { if (!C.autoEnter()) break; }
         C.nextDay();
       }
+      while (C.pendingSlots(C.MY_TEAM).length) { if (!C.autoEnter()) break; }
       if (C.state.pendingSummary) C.state.pendingSummary.seen = true;
       C.save(); C.emit('change');
       V.toast('⏩ ' + esc(C.fmtDate(C.today(), { weekday: 'full' })) + ': останній день місяця внесено', 'success', 4000);
@@ -214,13 +215,13 @@
     const season = C.state.season;
     const days = Object.keys(C.state.days).filter(function (d) { return C.monthKey(d) === season; }).sort();
     if (!days.length) { V.toast('Цього місяця ще немає даних', 'danger'); return; }
-    const lines = [['Дата', 'Команда', 'Прізвище', 'Імʼя', 'Видачі', 'Результат, %', 'Point', 'Норма дня']];
+    const lines = [['День нарахування', 'Команда', 'Прізвище', 'Імʼя', 'Бали', 'Point']];
     days.forEach(function (d) {
       const rec = C.day(d);
       C.OPERATORS.forEach(function (op) {
         const e = rec.entries[op.id];
         const p = op.name.split(' ');
-        lines.push([d, C.team(op.team).name, p.slice(1).join(' '), p[0], e ? e.i : (rec.holiday ? 'свято' : 'вихідний'), e ? Math.round(e.eff * 100) : '', e ? e.coins : '', String(rec.norm).replace('.', ',')]);
+        lines.push([d, C.team(op.team).name, p.slice(1).join(' '), p[0], e ? e.pts : (rec.holiday ? 'свято' : ''), e ? e.coins : '']);
       });
     });
     lines.push([]);
@@ -531,7 +532,7 @@
     },
     show: function () { A.vis = true; render(); },
     hide: function () { A.vis = false; },
-    badge: function () { try { return C.state.seasonEndPending ? '!' : null; } catch (e) { return null; } },
+    badge: function () { try { return C.seasonReset().pending ? '!' : null; } catch (e) { return null; } },
   });
   // Оновлюємо огляд, журнал і людей; сторінку налаштувань — ні (щоб не збивати введення)
   ['change', 'roles', 'roster', 'config'].forEach(function (ev) {

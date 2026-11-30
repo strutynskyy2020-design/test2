@@ -274,6 +274,13 @@ window.Colony.ready(function () {
      Результат зміни — повноекранний екран «як після матчу»
      ========================================================== */
   let summaryOpen = false;
+  // Без норми й відсотків: оцінка — за кількістю нарахованих балів
+  function verdictPts(p) {
+    if (p >= 200) return { tone: 'legend', title: 'Легендарно!', text: 'Дуже багато балів за раз', rarity: 'mythic' };
+    if (p >= 120) return { tone: 'great', title: 'Відмінно!', text: 'Сильне нарахування', rarity: 'legendary' };
+    if (p >= 60) return { tone: 'good', title: 'Нараховано!', text: 'Так тримати', rarity: 'epic' };
+    return { tone: 'ok', title: 'Є бали', text: 'Наступного разу — більше', rarity: 'rare' };
+  }
   function verdictOf(eff) {
     if (eff >= 1.5) return { tone: 'legend', title: 'Легендарно!', text: 'Неймовірний день', rarity: 'mythic' };
     if (eff >= 1.2) return { tone: 'great', title: 'Відмінно!', text: 'Значно вище норми', rarity: 'legendary' };
@@ -295,8 +302,8 @@ window.Colony.ready(function () {
     G.hold(true);
     s.seen = true; C.save();
     const m = s.mine;
-    const v = m ? verdictOf(m.eff) : { tone: 'off', title: 'Вихідний', text: 'Відпочинок — теж частина гри', rarity: 'rare' };
-    const pct = m ? Math.round(m.eff * 100) : 0;
+    const v = m ? verdictPts(m.pts) : { tone: 'off', title: 'Без балів', text: 'Цього разу балів не нараховано', rarity: 'rare' };
+    const pct = m ? m.pts : 0;   // лічильник у кільці — бали
     const xpNow = C.opState('me').allPts || 0;
     const lvA = C.level('me');
     const lvB = V.levelInfo(Math.max(0, xpNow - (m ? m.pts || 0 : 0)));
@@ -315,25 +322,25 @@ window.Colony.ready(function () {
     const first = lines.slice(0, 3), rest = lines.slice(3);
 
     const rows = m
-      ? '<div class="kl-rs-row" style="--d:0"><span class="kl-rs-ico"><span class="k-coin">К</span></span><div class="kl-rs-row-main"><b>Point</b><small>' + (m.mult > 1 ? '🔥 серія ×' + C.fmt1(m.mult) : 'за ' + m.i + ' ' + V.plural(m.i, 'видачу', 'видачі', 'видач')) + '</small></div><span class="kl-rs-val gold">+<span data-cu="' + m.coins + '">0</span></span></div>' +
+      ? '<div class="kl-rs-row" style="--d:0"><span class="kl-rs-ico"><span class="k-coin">К</span></span><div class="kl-rs-row-main"><b>Point</b><small>' + V.fmt(m.pts) + ' ' + V.plural(m.pts, 'бал', 'бали', 'балів') + ' → Point 1:1</small></div><span class="kl-rs-val gold">+<span data-cu="' + m.coins + '">0</span></span></div>' +
         '<div class="kl-rs-row" style="--d:1"><span class="kl-rs-ico kl-rs-lvl"><small>LVL</small><b data-lvl>' + lvB.level + '</b></span><div class="kl-rs-row-main"><b>Досвід' + (lvUp ? ' <em class="kl-rs-up">Новий рівень!</em>' : '') + '</b><span class="kl-rs-xp"><i data-xp style="width:' + lvB.pct.toFixed(1) + '%"></i></span></div><span class="kl-rs-val">+' + V.fmt(m.pts || 0) + ' XP</span></div>' +
         '<div class="kl-rs-row" style="--d:2"><span class="kl-rs-ico">' + G.emblem(lg.id, 38) + '</span><div class="kl-rs-row-main"><b>Ліга «' + esc(lg.name) + '»</b><small>' + (nl ? 'до «' + esc(nl.league.name) + '» — ' + nl.places + ' ' + V.plural(nl.places, 'місце', 'місця', 'місць') : 'найвища ліга') + '</small></div><span class="kl-rs-val">#' + s.rankAfter + (rankDelta ? ' <small class="' + (rankDelta > 0 ? 'up' : 'down') + '">' + (rankDelta > 0 ? '▲' : '▼') + Math.abs(rankDelta) + '</small>' : '') + '</span></div>'
-      : '<div class="kl-rs-row" style="--d:0"><span class="kl-rs-ico">🌴</span><div class="kl-rs-row-main"><b>Норма дня — ' + C.fmt1(s.norm) + '</b><small>Серія не згорає у вихідний</small></div></div>';
+      : '<div class="kl-rs-row" style="--d:0"><span class="kl-rs-ico">🌴</span><div class="kl-rs-row-main"><b>Цього разу без балів</b><small>Наступне нарахування — пн, ср чи пт</small></div></div>';
 
     const el = document.createElement('div');
     el.className = 'kl-rs kl-rs-' + v.tone + ' g-r-' + v.rarity;
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-label', 'Результат зміни');
+    el.setAttribute('aria-label', 'Нарахування балів');
     el.innerHTML =
       '<div class="kl-rs-bg"></div><div class="kl-rs-raysbox"><div class="g-rays"></div></div>' +
       '<div class="kl-rs-scroll">' +
-        '<div class="kl-rs-top"><span class="kl-rs-eyebrow">Результат зміни</span><span class="kl-rs-date">' + esc(C.fmtDate(s.date)) + '</span></div>' +
+        '<div class="kl-rs-top"><span class="kl-rs-eyebrow">Нарахування балів</span><span class="kl-rs-date">' + esc(C.fmtDate(s.date)) + '</span></div>' +
         '<div class="kl-rs-verdict">' + esc(v.title) + '</div>' +
         '<div class="kl-rs-sub">' + esc(v.text) + '</div>' +
         (m
-          ? '<div class="kl-rs-ring">' + ringSvg(pct) + '<div class="kl-rs-pct"><span class="kl-rs-num"><b data-pct="' + pct + '">0</b><small>%</small></span><span class="kl-rs-of">від норми</span></div>' + (pct > 100 ? '<span class="kl-rs-over">+' + (pct - 100) + '%</span>' : '') + '</div>' +
-            '<div class="kl-rs-norm">' + m.i + ' ' + V.plural(m.i, 'видача', 'видачі', 'видач') + ' · норма дня ' + C.fmt1(s.norm) + '</div>'
+          ? '<div class="kl-rs-ring">' + ringSvg(Math.min(100, pct / 2)) + '<div class="kl-rs-pct"><span class="kl-rs-num"><b data-pct="' + pct + '">0</b></span><span class="kl-rs-of">' + V.plural(pct, 'бал', 'бали', 'балів') + '</span></div></div>' +
+            '<div class="kl-rs-norm">Нараховано за ' + esc(C.fmtDate(s.date, { weekday: false })) + ' · 1 бал = 1 Point</div>'
           : '<div class="kl-rs-ring kl-rs-off"><div class="kl-rs-pct"><b>🌴</b></div></div>') +
         '<div class="kl-rs-rows">' + rows + '</div>' +
         (lines.length ? '<div class="kl-rs-events">' + first.map(lineHtml).join('') +
@@ -344,7 +351,7 @@ window.Colony.ready(function () {
     document.body.classList.add('kl-noscroll');
     void el.offsetWidth;
     el.classList.add('is-in');
-    G.sfx(m && m.eff >= 1 ? 'reward' : 'whoosh');
+    G.sfx(m && m.pts > 0 ? 'reward' : 'whoosh');
     U.haptic([12, 40, 12]);
 
     const reducedM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -374,7 +381,7 @@ window.Colony.ready(function () {
       closed = true;
       summaryOpen = false;
       if (m && m.coins) { U.flyCoins(btn, hudPts(), Math.round(m.coins / 20)); G.sfx('coins'); }
-      if ((m && m.eff >= 1.5) || (s.checkpoints && s.checkpoints.length)) setTimeout(V.confetti, 300);
+      if ((m && m.pts >= 150) || (s.checkpoints && s.checkpoints.length)) setTimeout(V.confetti, 300);
       el.classList.remove('is-in');
       el.classList.add('is-out');
       document.body.classList.remove('kl-noscroll');
@@ -498,7 +505,9 @@ window.Colony.ready(function () {
     const me = C.me(), st = C.opState('me');
     const lv = C.level('me');
     const y = C.yesterday();
-    const rec = C.day(y);
+    const lastD = C.slots().filter(function (d) { return C.slotDone(d, C.MY_TEAM); }).pop() || null;   // останнє нарахування моєї команди
+    const waitD = C.pendingSlots(C.MY_TEAM).pop() || null;                                         // день нарахувань, за який ще чекаємо
+    const rec = lastD ? C.day(lastD) : null;
     const mine = rec ? rec.entries.me : null;
     const ps = C.state.pendingSummary;
     const t = C.myTeam();
@@ -516,8 +525,9 @@ window.Colony.ready(function () {
     let cta;
     if (ps && !ps.seen && ps.mine) {
       cta = '<button class="g-play g-play-pulse kl-cta" type="button" data-act="summary">' + I('gift') + '<span>Забрати нагороду<small>+' + V.fmt(ps.mine.coins) + ' Point · результат за ' + shortDate(ps.date) + '</small></span></button>';
-    } else if (!rec) {
-      cta = C.isHoliday(y) ? '<div class="kl-wait-card"><span class="kl-wait-ico">' + pic('holiday', '🎉') + '</span><div><b>Святковий день ' + shortDate(y) + '</b><small>Даних не буде — серія не згорає</small></div></div>' : '<div class="kl-wait-card"><span class="kl-wait-ico">' + pic('hourglass', '⏳') + '</span><div><b>Чекаємо результат за ' + shortDate(y) + '</b><small>Керівник вносить дані з ' + esc(C.cfg('schedule.from')) + ' до ' + esc(C.cfg('schedule.to')) + '</small></div>' +
+    } else if (waitD) {
+      cta = '<div class="kl-wait-card"><span class="kl-wait-ico">' + pic('hourglass', '⏳') + '</span><div><b>Чекаємо бали за ' + shortDate(waitD) + '</b>' +
+        '<small>Керівник вносить бали в понеділок, середу й пʼятницю</small></div>' +
         (C.isDept() ? '' : '<button class="k-btn k-btn-soft k-btn-sm" type="button" data-act="auto">⚡ Демо</button>') + '</div>';
     } else cta = '';
 
@@ -527,8 +537,8 @@ window.Colony.ready(function () {
       return '<' + (act ? 'button type="button" data-act="' + act + '"' : 'div') + ' class="kl-stat' + (tone ? ' is-' + tone : '') + '"><span class="kl-stat-lbl">' + label + '</span><b class="kl-stat-val">' + val + '</b><span class="kl-stat-sub">' + sub + '</span></' + (act ? 'button' : 'div') + '>';
     };
     const stats = '<div class="kl-stats">' +
-      stat('Вчора', rec ? (mine ? eff + '%' : pic('dayoff', '🌴', 'g-inline')) : '—', rec ? (mine ? (mine.eff >= 1 ? 'норму виконано' : 'ціль 100%') : 'вихідний') : 'чекаємо', rec && mine ? (mine.eff >= 1 ? 'ok' : 'low') : '') +
-      stat('Серія', pic('fire', '🔥', 'g-inline') + st.streak, C.streakMult(st.streak) > 1 ? '×' + C.fmt1(C.streakMult(st.streak)) + ' до Point' : (st.streak >= C.ECON.STREAK[1].days ? 'так тримати' : 'до ×' + C.fmt1(C.ECON.STREAK[1].mult) + ' — ' + (C.ECON.STREAK[1].days - st.streak)), st.streak >= C.ECON.STREAK[1].days ? 'hot' : '') +
+      stat('Останнє', mine ? '+' + V.fmt(mine.pts) : (rec ? pic('dayoff', '🌴', 'g-inline') : '—'), rec ? (mine ? V.plural(mine.pts, 'бал', 'бали', 'балів') + ' · ' + shortDate(lastD) : 'без балів') : 'ще не було', mine ? 'ok' : '') +
+      stat('Сезон', V.fmt(st.pts || 0), V.plural(st.pts || 0, 'бал', 'бали', 'балів') + ' у рейтингу') +
       stat('Баланс', V.fmt(C.available('me')), 'Point', 'gold', 'wallet') +
     '</div>';
 
@@ -786,8 +796,8 @@ window.Colony.ready(function () {
     const passed = C.passed(C.MY_TEAM);
     const acc = C.access('me');
     return [
-      { pic: 'icons/fire', ico: '🔥', name: 'Серія 3', need: '3 зміни поспіль ≥ 100%', ok: st.streak >= 3, r: 'common' },
-      { pic: 'icons/bolt', ico: '⚡', name: 'Серія 5', need: '5 змін поспіль ≥ 100%', ok: st.streak >= 5, r: 'rare' },
+      { pic: 'icons/fire', ico: '🔥', name: 'Сотня', need: '100+ балів за одне нарахування', ok: (st.best || 0) >= 100, r: 'common' },
+      { pic: 'icons/bolt', ico: '⚡', name: 'Двісті', need: '200+ балів за одне нарахування', ok: (st.best || 0) >= 200, r: 'rare' },
       { pic: 'icons/target', ico: '💯', name: '150%', need: '150% за один день', ok: st.best >= 150, r: 'rare' },
       { pic: 'icons/superstar', ico: '🚀', name: '200%', need: '200% за один день', ok: st.best >= 200, r: 'epic' },
       { pic: 'icons/ticket', ico: '🎟️', name: 'Допуск', need: 'Доступ до аукціону', ok: acc.ok, r: 'common' },
@@ -889,9 +899,9 @@ window.Colony.ready(function () {
         '<button class="kl-set-row" type="button" data-act="theme" aria-pressed="' + G.isNY() + '"><span>' + I('snow', 20) + ' Новорічна тема</span><span class="kl-switch' + (G.isNY() ? ' is-on' : '') + '" aria-hidden="true"><i></i></span></button>' +
         (installed ? '' : '<button class="kl-set-row" type="button" data-act="install"><span>' + I('download', 20) + ' Додати на головний екран</span>' + I('chevronR', 18) + '</button>') +
         '<details class="kl-how"><summary>Як рахуються Point</summary><ul>' +
-          '<li><b>Норма дня</b> — середня кількість видач серед усіх операторів, які працювали. Тому 2 видачі в тихий день можуть бути кращими за 5 у гарячий.</li>' +
-          '<li><b>Результат</b> = ваші видачі ÷ норма. 100% = ' + C.ECON.POINTS_PER_100 + ' Point (максимум ' + C.ECON.POINTS_CAP + ' за день).</li>' +
-          '<li><b>Серія</b>: ' + C.ECON.STREAK[1].days + ' ' + V.plural(C.ECON.STREAK[1].days, 'зміна', 'зміни', 'змін') + ' поспіль ≥ 100% — ×' + C.fmt1(C.ECON.STREAK[1].mult) + '; ' + C.ECON.STREAK[0].days + ' ' + V.plural(C.ECON.STREAK[0].days, 'зміна', 'зміни', 'змін') + ' — ×' + C.fmt1(C.ECON.STREAK[0].mult) + '.</li>' +
+          '<li><b>Бали</b> вносить керівник команди в понеділок, середу й пʼятницю (не встиг — пізніше, до кінця місяця).</li>' +
+          '<li><b>1 бал = 1 Point</b>, і ті самі бали йдуть у рейтинг сезону, досвід і паливо команди в Експедиції.</li>' +
+          '<li><b>Аукціон</b> — ставки може робити кожен, у кого є Point; елітні лоти — для топ-' + C.ECON.ELITE_TOP + ' сезону.</li>' +
           '<li><b>Сезон = місяць.</b> 1-го числа о ' + esc(C.cfg('schedule.close')) + ' усе починається з нуля: Point, бали, серії, місто й експедиція. Рівень, рамки й трофеї лишаються.</li>' +
           (C.giftRules().on ? '<li><b>Подарунки</b>: можна дарувати колегам до ' + C.cfg('gifts.day') + ' Point на день (у рейтинг не рахуються).</li>' : '') +
           '<li><b>Досвід (XP)</b> = зароблені бали. Рівні відкривають нові рамки.</li>' +

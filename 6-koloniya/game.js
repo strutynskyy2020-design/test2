@@ -350,7 +350,7 @@
     { id: 'emerald',  name: 'Смарагдова',  rarity: 'rare',      need: 'Рівень 4',                       test: function (s) { return s.level >= 4; } },
     { id: 'violet',   name: 'Аметистова',  rarity: 'epic',      need: 'Рівень 7',                       test: function (s) { return s.level >= 7; } },
     { id: 'gold',     name: 'Золота',      rarity: 'epic',      need: 'Рівень 10',                      test: function (s) { return s.level >= 10; } },
-    { id: 'fire',     name: 'Вогняна',     rarity: 'epic',      need: '5 змін поспіль ≥ 100%',          test: function (s) { return s.streak >= 5; } },
+    { id: 'fire',     name: 'Вогняна',     rarity: 'epic',      need: '200+ балів за одне нарахування', test: function (s) { return s.best >= 200; } },
     { id: 'diamond',  name: 'Діамантова',  rarity: 'legendary', need: 'Увійти в топ-10 сезону',         test: function (s) { return s.elite; } },
     { id: 'champion', name: 'Чемпіонська', rarity: 'legendary', need: 'Команда долетіла до Сатурна',    test: function (s) { return s.saturn; } },
     { id: 'legend',   name: 'Легендарна',  rarity: 'mythic',    need: 'Топ-3 сезону',                   test: function (s) { return s.place > 0 && s.place <= 3; } },

@@ -2301,21 +2301,19 @@
   }
 
   /* ---------- Картка доходу: число, один рядок статусу, стадія ---------- */
+  // Статус останнього нарахування балів моєї команди (дні нарахувань: пн, ср, пт)
   function yesterdayLine() {
-    const y = C.yesterday();
-    if (!C.isEntered(y)) return { tone: 'wait', ico: '⏳', text: 'Чекаємо дані за вчора' };
-    const e = st.incomeLog.slice().reverse().find(function (x) { return x.d === y; });
-    if (e) {
-      const pct = C.pct(e.eff);
-      if (e.st === 'paid' && e.amt > 0) return { tone: 'ok', ico: '✅', text: 'Учора ' + pct + ' · +' + P(e.amt) };
-      if (e.st === 'paid') return { tone: 'none', ico: '🏗️', text: 'Учора ' + pct + ' · ще немає доходу' };
-      if (e.st === 'below') return { tone: 'bad', ico: '✖️', text: 'Учора ' + pct + ' · без доходу' };
-      return { tone: 'none', ico: '🌴', text: 'Учора вихідний' };
-    }
-    const rec = C.day(y);
+    const d = C.slots().filter(function (x) { return C.slotDone(x, C.MY_TEAM); }).pop();
+    const wait = C.pendingSlots(C.MY_TEAM).pop();
+    const sd = function (x) { return C.fmtDate(x, { weekday: false }); };
+    if (!d) return { tone: 'wait', ico: '⏳', text: wait ? 'Чекаємо бали за ' + sd(wait) : 'Нарахувань ще не було' };
+    const e = st.incomeLog.slice().reverse().find(function (x) { return x.d === d; });
+    if (e && e.st === 'paid' && e.amt > 0) return { tone: 'ok', ico: '✅', text: sd(d) + ' · +' + P(e.amt) };
+    if (e && e.st === 'paid') return { tone: 'none', ico: '🏗️', text: sd(d) + ' · ще немає доходу' };
+    const rec = C.day(d);
     const mine = rec && rec.entries ? rec.entries.me : null;
-    if (!mine) return { tone: 'none', ico: '🌴', text: 'Учора вихідний' };
-    return mine.eff >= 1 ? { tone: 'ok', ico: '✅', text: 'Учора ' + C.pct(mine.eff) + ' · день зараховано' } : { tone: 'bad', ico: '✖️', text: 'Учора ' + C.pct(mine.eff) + ' · без доходу' };
+    if (!mine) return { tone: 'none', ico: '🌴', text: sd(d) + ' · без балів' };
+    return { tone: 'ok', ico: '✅', text: sd(d) + ' · +' + fmt(mine.pts) + ' балів' };
   }
   function incomeHTML(info) {
     const y = yesterdayLine();
@@ -2837,7 +2835,8 @@
     const info = myInfo();
     st.lastPayDate = C.today();
     let entry;
-    if (mine && mine.eff >= 1) {
+    if (e.notMine) return;                 // нарахування іншої команди
+    if (mine && mine.pts > 0) {
       const per = {};
       let pot = 0;
       st.plots.forEach(function (p, i) { if (!p) return; const v = plotIncome(p, info.mult); if (v > 0) { per[i] = v; pot += v; } });
@@ -2851,22 +2850,19 @@
         if (top !== undefined) { per[top] += cap - amt; amt = cap; }
       }
       Object.keys(per).forEach(function (i) { if (!per[i]) delete per[i]; else st.plots[i].earned = (st.plots[i].earned || 0) + per[i]; });
-      entry = { d: date, st: 'paid', amt: amt, eff: mine.eff, pot: pot, capped: pot > amt };
+      entry = { d: date, st: 'paid', amt: amt, pts: mine.pts, pot: pot, capped: pot > amt };
       if (amt > 0) {
         st.incomeTotal += amt;
         st.lastIncome = { date: date, amt: amt, per: per, seen: false };
         if (C.cityIncome) C.cityIncome(date, amt); else C.addCoins('me', amt, 'Дохід міста');
-        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — учора ' + C.pct(mine.eff) + '.' +
+        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за нарахування +' + fmt(mine.pts) + '.' +
           (entry.capped ? ' Це ліміт: місто дає не більше, ніж ви заробили самі.' : '') });
       } else {
-        C.addSummaryLine({ icon: '🏙️', html: 'Учора ' + C.pct(mine.eff) + ' — але в місті ще немає дохідних будівель. Збудуйте Будинок або Сад.' });
+        C.addSummaryLine({ icon: '🏙️', html: 'У місті ще немає дохідних будівель — збудуйте Будинок або Сад, і кожне нарахування балів приноситиме ще й дохід.' });
       }
-    } else if (mine) {
-      entry = { d: date, st: 'below', amt: 0, eff: mine.eff };
-      C.addSummaryLine({ icon: '🏙️', html: 'Місто не принесло Point: учора <b>' + C.pct(mine.eff) + '</b>, а дохід — лише за день ≥ 100%.' });
     } else {
       entry = { d: date, st: 'off', amt: 0 };
-      C.addSummaryLine({ icon: '🌴', html: 'Учора вихідний — місто не принесло Point.' });
+      C.addSummaryLine({ icon: '🌴', html: 'Цього разу без балів — місто не принесло Point.' });
     }
     st.incomeLog.push(entry);
     if (st.incomeLog.length > 14) st.incomeLog.splice(0, st.incomeLog.length - 14);

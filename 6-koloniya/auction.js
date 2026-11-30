@@ -482,7 +482,8 @@
     const elite = C.isElite('me');
     const was = D.status || { access: acc.ok, elite: elite };
     const lines = [];
-    if (acc.ok && !was.access) lines.push({ icon: '✅', html: '<b>Аукціон відкрито!</b> Ваш результат за ' + shiftsTxt() + ' — ' + C.pct(acc.avgEff) + '.' });
+    if (acc.always) { /* ставки — усім, без допуску */ }
+    else if (acc.ok && !was.access) lines.push({ icon: '✅', html: '<b>Аукціон відкрито!</b> Ваш результат за ' + shiftsTxt() + ' — ' + C.pct(acc.avgEff) + '.' });
     else if (!acc.ok && was.access) lines.push({ icon: '🔒', html: 'Аукціон на паузі: результат за ' + shiftsTxt() + ' ' + accNow(acc) + ', потрібно ' + accPct() + '. Зроблені ставки діють.' });
     if (elite && !was.elite) lines.push({ icon: '👑', html: '<b>Ви в топ-' + topN() + ' — елітні лоти відкрито!</b>' });
     else if (!elite && was.elite) lines.push({ icon: '👑', html: 'Ви вийшли з топ-' + topN() + ' — елітні лоти закрито. Зроблені ставки діють.' });
@@ -817,7 +818,9 @@
     const pips = pipsHtml(st);
     const okTxt = '<span>' + st.ok + ' з ' + st.n + ' змін ≥ ' + accPct() + '</span>';
     let a;
-    if (x.acc.ok) a = accRow({ cls: 'is-ok', ico: UI.icon('check', 22), title: 'Ставки відкрито', sub: pips + okTxt, val: C.pct(x.acc.avgEff), small: 'середнє' });
+    // Ставки — усім (без відсотків від норми): лише рядок балансу
+    if (x.acc.always) a = accRow({ cls: 'is-ok', ico: UI.icon('check', 22), title: 'Ставки — для всіх', sub: '<span>Ставте з вільних Point · елітні лоти — топ-' + topN() + '</span>', val: P(x.avail), small: 'вільно' });
+    else if (x.acc.ok) a = accRow({ cls: 'is-ok', ico: UI.icon('check', 22), title: 'Ставки відкрито', sub: pips + okTxt, val: C.pct(x.acc.avgEff), small: 'середнє' });
     else if (x.acc.days < x.acc.needDays) {
       a = accRow({ cls: 'is-no', ico: UI.icon('lock', 22), title: 'Ставки закрито', sub: pips + '<span>Потрібно від ' + x.acc.needDays + ' змін · є ' + x.acc.days + '</span>',
         bar: Math.round(100 * x.acc.days / x.acc.needDays), val: x.acc.days + ' з ' + x.acc.needDays, small: 'змін' });
@@ -1159,7 +1162,7 @@
   }
   function lotSheetHtml(lot) {
     return '<div class="au-sh">' +
-      sheetTop(lot.prize, lot.elite, lot.elite ? 'Лише топ-' + topN() + '' : 'Від ' + accTxt() + '', lotDesc(lot.prize)) +
+      sheetTop(lot.prize, lot.elite, lot.elite ? 'Лише топ-' + topN() + '' : (C.access('me').always ? 'Для всіх' : 'Від ' + accTxt()), lotDesc(lot.prize)) +
       '<div class="k-card k-card-gold au-sh-price" data-s="pwrap"><div class="k-eyebrow" data-s="plabel"></div>' +
         '<div class="au-sh-big">' + UI.coin() + '<b data-s="price"></b></div><div class="au-sh-lead" data-s="leader"></div></div>' +
       '<div class="au-facts"><div class="au-fact"><span>Закриття</span><b>' + esc(cap1(closeLong(lot.closeDate))) + '</b></div>' +

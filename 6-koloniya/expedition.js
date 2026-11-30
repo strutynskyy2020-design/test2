@@ -35,6 +35,7 @@
   const esc = V.esc;
   const plural = V.plural;
   const MY = C.MY_TEAM;
+  const TASKS_ON = false;   // «Завдання дня» трималися на відсотках від норми — вимкнено (бали вносяться напряму)
   const CPS = C.CHECKPOINTS;
   const HAS_DOM = typeof document !== 'undefined' && typeof document.createElement === 'function';
   const HAS_RAF = typeof window.requestAnimationFrame === 'function';
@@ -321,7 +322,7 @@
 
     // Завдання дня за date — однакове для всіх команд
     const task = taskOf(date, true, true);
-    if (task.st === 'wait' || task.st === 'skip') {
+    if (TASKS_ON && (task.st === 'wait' || task.st === 'skip')) {
       task.teams = {};
       C.TEAMS.forEach(function (t) {
         const r = evalTask(task.id, rec, t.id);
@@ -346,7 +347,8 @@
     const after = C.teamPct(MY);
     const before = e.summary && typeof e.summary.teamBefore === 'number' ? e.summary.teamBefore : after - fl[MY] - fl.bonus / C.teamGoal(MY) * 100;
     let tail = '';
-    if (task.st === 'ok') tail = ' · завдання дня виконано ✅ +' + taskPct() + '%';
+    if (!TASKS_ON) tail = '';
+    else if (task.st === 'ok') tail = ' · завдання дня виконано ✅ +' + taskPct() + '%';
     else if (task.st === 'fail') tail = ' · завдання дня цього разу не вийшло';
     C.addSummaryLine({ icon: '🚀', order: 5, html: 'Команда пролетіла <b>+' + pc(Math.max(0, after - before)) + '</b> → ' + pc(after) + tail });
     C.save();
@@ -1101,7 +1103,7 @@
     part('hero', heroHtml());
     part('maphead', mapHeadHtml());
     part('race', raceHtml());
-    part('task', taskHtml());
+    if (TASKS_ON) part('task', taskHtml());
     part('contrib', contribHtml());
     if (scene.built && !anim.running && !anim.pending) { updateNodes(); if (!hasUnseenFlight()) { anim.disp = teamPctMap(); placeShips(); updateNodes(); } }
   }
@@ -1322,7 +1324,6 @@
     const items = [
       ['🎯', 'Мета місяця', 'Кожна видача наближає команду до Сатурна (100%).'],
       ['🪐', 'Планети', 'Нагорода команді й нова будівля в місті.'],
-      ['🔥', 'Завдання дня', '+' + taskPct() + '% до мети. Не вийшло — без штрафу.'],
       ['👥', 'Внесок', 'Скільки % мети приніс кожен.'],
     ];
     V.modal({

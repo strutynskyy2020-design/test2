@@ -958,6 +958,11 @@ def elite_ids(data, roster_ids):
 
 
 def access_ok(data, uid):
+    """Ставки — усім (бали вносяться напряму, відсотків від норми немає); елітні лоти — топ сезону."""
+    return True
+
+
+def access_ok_old(data, uid):
     n = int(cfgv(data, "auc.accDays") or 5)
     need = (cfgv(data, "auc.accEff") or 100) / 100
     h = ((data.get("ops") or {}).get(uid) or {}).get("hist") or []
@@ -1036,7 +1041,7 @@ def apply_act(data, uid, b, ctx):
         paid = data.setdefault("cityPaid", {}).setdefault(uid, [])
         if b["date"] in paid:
             return None
-        cap = round((e.get("coins") or 0) * (cfgv(data, "city.cap") or 100) / 100) if (e.get("eff") or 0) >= 1 else 0
+        cap = round((e.get("coins") or 0) * (cfgv(data, "city.cap") or 100) / 100) if (e.get("pts") or 0) > 0 else 0
         n = min(n, cap)
         paid.append(b["date"])
         del paid[:-20]
