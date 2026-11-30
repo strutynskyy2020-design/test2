@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ліга + Магазин</title>
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar"></div>
+  <main class="app">
+    <nav class="tabs main-tabs" role="tablist" aria-label="Розділи">
+      <button class="tab" type="button" role="tab" data-action="tab" data-tab="home" aria-selected="true"><span aria-hidden="true">🏠</span> Головна <span class="tab-count is-coin" id="home-count"></span></button>
+      <button class="tab" type="button" role="tab" data-action="tab" data-tab="liga" aria-selected="false"><span aria-hidden="true">🏆</span> Ліга</button>
+      <button class="tab" type="button" role="tab" data-action="tab" data-tab="shop" aria-selected="false"><span aria-hidden="true">🛍️</span> Магазин</button>
+      <button class="tab" type="button" role="tab" data-action="tab" data-tab="orders" aria-selected="false"><span aria-hidden="true">📦</span> Замовлення <span class="tab-count" id="orders-count"></span></button>
+      <button class="tab" type="button" role="tab" data-action="tab" data-tab="ach" aria-selected="false"><span aria-hidden="true">🏅</span> Досягнення <span class="tab-count" id="ach-count"></span></button>
+    </nav>
+
+    <!-- ГОЛОВНА -->
+    <section class="panel" data-panel="home" role="tabpanel" aria-label="Головна">
+      <div id="happy"></div>
+      <div class="home-grid">
+        <section class="card profile home-hero" id="profile"></section>
+
+        <aside class="home-issue">
+          <div class="card issue-card">
+            <div class="card-title">
+              <h3>📦 Видачі</h3>
+              <span data-mult></span>
+            </div>
+            <div id="issue-home"></div>
+            <div class="issue-rules">
+              <span class="badge badge-success">✅ +10</span>
+              <span class="badge badge-coin">⭐ +15</span>
+              <span class="badge badge-danger">⚠️ помилка · 0</span>
+            </div>
+            <div class="mult-line" data-mult-line></div>
+          </div>
+          <div class="card" id="mini-league"></div>
+        </aside>
+
+        <div class="home-main">
+          <section class="card" id="plan"></section>
+          <section class="card" id="quests"></section>
+          <section class="card" id="feed"></section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЛІГА -->
+    <section class="panel" data-panel="liga" role="tabpanel" aria-label="Ліга" hidden>
+      <section class="card league-head" id="league-head"></section>
+      <div class="league-grid">
+        <section class="card lb-card">
+          <div class="card-title">
+            <h3 id="lb-title">Таблиця ліги</h3>
+            <span class="live"><i class="live-dot"></i>наживо</span>
+          </div>
+          <div class="lb-head" aria-hidden="true"><span class="c-place">#</span><span class="c-name">Оператор</span><span class="c-trend">День</span><span class="c-pts">Очки</span></div>
+          <div class="lb" id="lb"></div>
+          <p class="tiny faint lb-note">Очки ліги: ✅ 10 · ⭐ 15 · ⚠️ 0. Множники серії та щасливої години діють лише на монети.</p>
+        </section>
+        <aside class="league-side">
+          <section class="card issue-card lg-issue">
+            <div class="card-title">
+              <h3>⚡ Швидка видача</h3>
+              <span data-mult></span>
+            </div>
+            <div id="issue-liga"></div>
+          </section>
+          <section class="card lg-rewards" id="season-rewards"></section>
+          <section class="card lg-history" id="season-history"></section>
+        </aside>
+      </div>
+    </section>
+
+    <!-- МАГАЗИН -->
+    <section class="panel" data-panel="shop" role="tabpanel" aria-label="Магазин" hidden>
+      <section class="card shop-bar" id="shop-bar"></section>
+      <div class="shop-grid" id="shop-grid"></div>
+    </section>
+
+    <!-- ЗАМОВЛЕННЯ -->
+    <section class="panel" data-panel="orders" role="tabpanel" aria-label="Мої замовлення" hidden>
+      <div class="orders-grid">
+        <section class="card">
+          <div class="card-title">
+            <h3>📦 Мої замовлення</h3>
+            <span class="small muted" id="orders-sum"></span>
+          </div>
+          <div class="list" id="orders-list"></div>
+        </section>
+        <aside class="card" id="style-card"></aside>
+      </div>
+    </section>
+
+    <!-- ДОСЯГНЕННЯ -->
+    <section class="panel" data-panel="ach" role="tabpanel" aria-label="Досягнення" hidden>
+      <section class="card" id="ach-head"></section>
+      <div class="ach-grid" id="ach-grid"></div>
+    </section>
+  </main>
+
+  <script src="../shared/common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

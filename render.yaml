@@ -1,0 +1,27 @@
+# Render Blueprint — лише для НОВОГО розгортання з нуля (Render → New → Blueprint).
+# Наявний сервіс налаштований у панелі Render і цей файл не читає.
+services:
+  - type: web
+    name: vpdk-bonus-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: MONGO_URL          # рядок підключення MongoDB Atlas
+        sync: false
+      - key: DB_NAME            # назва бази, напр. vpdk_bonus
+        sync: false
+      - key: CORS_ORIGINS       # адреса сайту на Netlify, напр. https://vpdk-bonus.netlify.app
+        sync: false
+      - key: ADMIN_EMAIL        # пошта адміністратора
+        sync: false
+      - key: ADMIN_PASSWORD     # пароль адміна (лише для першого створення акаунта)
+        sync: false
+      - key: INVITE_CODE        # необовʼязково: з цим кодом новий акаунт діє одразу, без підтвердження
+        sync: false

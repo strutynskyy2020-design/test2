@@ -1,0 +1,383 @@
+/* ==========================================================
+   VPDK BONUS 2.0 («Колонія») — модуль «Місто». Префікс класів: ct-
+   Лише темна тема (як VPDK BONUS). Компоненти оболонки — з ui.css (k-*).
+   Екран: шапка → картка доходу (+ стадія) → мапа-містечко → «БУДУВАТИ» → Мої бонуси.
+   Мапа (v5): ізометричне містечко з шарів (city.js → SCENE):
+     .ct-sl-st — статичний SVG (небо, земля, вулиці, будівлі й дерева за глибиною);
+     .ct-sl-mv — рух (авто, люди, хмари); [data-r="oc"] — перекриття (верх будівель над рухом, туман, вибір ділянки);
+     .ct-hits — HTML-кнопки ділянок (≥ 44 px). Час доби: data-time на .ct-scene. Кольори сцени — у city.js.
+   Будівлі — SVG з city.js (класи ct-win / ct-glo / ct-spin / ct-smk / ct-steam / ct-blink / ct-bulb).
+   ========================================================== */
+
+/* ---------- Токени ---------- */
+:root {
+  --ct-scene-bg: #3f7a3a;
+  --ct-scene-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 14px 30px rgba(0, 0, 0, .45);
+
+  /* підкладки ілюстрацій (каталог, шторки, бонуси) */
+  --ct-grass-1: #3f8450; --ct-grass-2: #357345; --ct-grass-edge: #1c4428;
+  --ct-yard-1: #575272; --ct-yard-2: #4a4563; --ct-yard-edge: #2c2843;
+  --ct-plaza-1: #4f5384; --ct-plaza-2: #434672; --ct-plaza-edge: #282a4c;
+  --ct-soil-1: #6e4c31; --ct-soil-2: #5d4029; --ct-soil-edge: #3a2717;
+  --ct-park-1: #3d8a4c; --ct-park-2: #337740; --ct-park-edge: #1c4725;
+  --ct-pond-1: #2f6c9f; --ct-pond-2: #275b88; --ct-pond-edge: #163a58;
+  --ct-rock-1: #5e5965; --ct-rock-2: #514c58; --ct-rock-edge: #322e38;
+  --ct-hi: rgba(255, 255, 255, .1);
+  --ct-shadow-soft: rgba(0, 0, 0, .3);
+  --ct-art-bg-1: #17171c; --ct-art-bg-2: #0e0e11;
+
+  /* вогні */
+  --ct-win-lit: #ffd36b; --ct-win-off: #2b3158; --ct-win-off-eve: #6a5a86;
+  --ct-lamp: #fff3c0;
+
+  /* мапа: кнопки й позначки */
+  --ct-mark-bg: #1d1d22;
+  --ct-pip-on: #ffb800;
+  --ct-dust: rgba(226, 206, 168, .9);
+  --ct-ctl-bg: rgba(14, 14, 18, .74);
+}
+
+/* ==========================================================
+   ЗАГАЛЬНЕ
+   ========================================================== */
+.ct-root { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ct-root > div:empty { display: none; }
+.ct-grow { flex: 1 1 auto; }
+.ct-min0 { min-width: 0; }
+.ct-center { text-align: center; }
+.ct-span { grid-column: 1 / -1; }
+.ct-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.ct-note b { color: var(--text); }
+.ct-note.is-bad { color: var(--danger); font-weight: 700; }
+.ct-ok { color: var(--success); font-weight: 700; }
+.ct-card-h { margin: 0 0 4px; font-size: 17px; font-weight: 900; text-transform: uppercase; letter-spacing: -0.01em; }
+
+/* ---------- Шапка ---------- */
+.ct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ct-head-l { flex: 1 1 auto; min-width: 0; }
+.ct-title { margin: 2px 0 0; }
+.ct-name { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; margin: -6px 0 -8px; padding: 0; border: 0; background: none; color: var(--text-muted); font-family: var(--font); font-weight: 700; font-size: 14px; cursor: pointer; text-align: left; }
+.ct-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-name svg { width: 16px; height: 16px; flex: none; color: var(--primary); }
+.ct-name:active { opacity: .7; }
+.ct-pill { flex: none; white-space: nowrap; }
+.ct-pill:active { transform: scale(.96); }
+
+/* ---------- Картка доходу ---------- */
+.ct-inc { display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 6px; }
+.ct-inc-big { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.ct-inc-big .k-stat-val { font-size: 36px; white-space: nowrap; }
+.ct-inc-big > span:not(.k-chip) { font-family: var(--font-display); font-weight: 800; font-size: 15px; white-space: nowrap; }
+.ct-cap { align-self: center; }
+.ct-inc-y { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2); font-size: 13.5px; font-weight: 700; line-height: 1.3; }
+.ct-inc-y.is-ok { background: var(--success-soft); }
+.ct-inc-y.is-bad { background: var(--danger-soft); }
+.ct-inc-y.is-wait { background: var(--primary-soft); }
+.ct-inc-y-ico { flex: none; width: 20px; text-align: center; }
+.ct-stage { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 4px; padding: 4px 0; border: 0; border-top: 1px solid var(--border-strong);
+  border-radius: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.ct-stage:active { transform: scale(.99); }
+.ct-stage-chip { flex: none; height: 32px; padding: 0 11px; border-radius: 10px; font-size: 12px; }
+.ct-stage-bar { flex: 1 1 auto; min-width: 40px; }
+.ct-stage-next { flex: none; font-size: 18px; line-height: 1; opacity: .75; }
+
+/* ---------- Плашка вибору ділянки, кнопка ---------- */
+.ct-mapwrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.ct-placehost { position: sticky; top: calc(var(--k-header-h, 70px) + 8px); z-index: 55; }
+.ct-placebar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px;
+  border-radius: 18px; background: var(--surface); border: 1.5px solid var(--primary); box-shadow: var(--shadow-lg); animation: ct-slide-in .28s ease both; }
+.ct-placebar-t { display: block; font-size: 14px; font-weight: 800; line-height: 1.25; }
+.ct-placebar-sub { display: block; font-size: 12.5px; color: var(--text-muted); }
+.ct-x { width: 44px; height: 44px; }
+.ct-cta { position: sticky; bottom: calc(var(--tabbar-h, 74px) + var(--safe-b, 0px) + 12px); z-index: 50; margin-top: 12px; }
+.ct-build { position: relative; gap: 10px; box-shadow: 0 4px 0 var(--b-edge), 0 12px 28px rgba(0, 0, 0, .6); }
+.ct-build:active { box-shadow: 0 1px 0 var(--b-edge), 0 8px 20px rgba(0, 0, 0, .5); }
+.ct-build svg { width: 22px; height: 22px; stroke-width: 2.6; }
+.ct-build-new { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: #121212; color: var(--primary); font-size: 11px; font-weight: 900; letter-spacing: .04em; white-space: nowrap; }
+
+/* ==========================================================
+   СЦЕНА МІСТА
+   ========================================================== */
+.ct-scene { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r-xl);
+  background: var(--ct-scene-bg); box-shadow: var(--ct-scene-shadow);
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.ct-view { position: relative; overflow: hidden; border-radius: inherit; }
+.ct-vsz { width: 100%; height: 0; }
+.ct-box { position: absolute; left: 0; top: 0; width: 100%; height: 0; padding-bottom: calc(var(--ct-ar, 100) * 1%); }
+.ct-l, .ct-sl, .ct-hits { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ct-sl { display: block; overflow: hidden; }
+.ct-l { pointer-events: none; }
+.ct-sl-mv, .ct-l[data-r="oc"] { will-change: transform; }   /* окремі шари: рух не перемальовує місто */
+.ct-hits { z-index: 2; }
+
+/* наближення: та сама висота кадру, мапа вдвічі більша, гортається пальцем */
+.ct-scene.is-zoom .ct-view { overflow: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.ct-scene.is-zoom .ct-view::-webkit-scrollbar { display: none; }
+.ct-scene.is-zoom .ct-box { width: 200%; padding-bottom: calc(var(--ct-ar, 100) * 2%); }
+.ct-zoom { position: absolute; right: 10px; top: 10px; z-index: 6; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border-radius: 14px; border: 1px solid var(--border-strong); background: var(--ct-ctl-bg); color: var(--text); cursor: pointer;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); }
+.ct-zoom:active { transform: scale(.94); }
+.ct-zoom[aria-pressed="true"] { background: var(--primary); border-color: transparent; color: var(--on-primary); }
+.ct-placing .ct-zoom { display: none; }
+
+/* кнопки ділянок (прозорі; область дотику — уся будівля) */
+.ct-lot { position: absolute; transform: translate(-50%, -100%); min-width: 44px; min-height: 44px; margin: 0; padding: 0;
+  border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ct-lot:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
+.ct-lot.ct-b:active { background: rgba(255, 255, 255, .07); }
+.ct-free:active { background: rgba(255, 255, 255, .1); }
+.ct-placing .ct-lot.ct-b { cursor: default; }
+.ct-lot.shake { animation: ct-lotshake .45s ease; }
+
+/* вибір ділянки: золота мітка над кожною вільною */
+.ct-pin { position: absolute; left: 50%; bottom: 34%; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--grad-primary); color: var(--on-primary); box-shadow: 0 0 0 2px rgba(18, 18, 18, .6), 0 4px 10px rgba(0, 0, 0, .45);
+  transform: translateX(-50%); animation: ct-pin 1.1s ease-in-out infinite; pointer-events: none; }
+.ct-pin::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid var(--primary); animation: ct-ring 1.1s ease-out infinite; }
+.ct-pin svg { width: 16px; height: 16px; stroke-width: 3; }
+.ct-gold { animation: ct-gold 1.1s ease-in-out infinite; }
+
+/* позначки бонусу */
+.ct-mark { position: absolute; top: 2px; right: 6%; z-index: 6; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--primary); color: #121212; box-shadow: 0 0 0 2px var(--ct-mark-bg), 0 4px 10px var(--ct-shadow-soft); pointer-events: none; }
+.ct-mark svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.ct-mark-wait { background: var(--surface-3); color: var(--primary); }
+.ct-mark-gift { animation: ct-gift 1.8s ease-in-out infinite; }
+
+/* підпис над туманом наступного району */
+.ct-fogtag { position: absolute; left: 50%; z-index: 3; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; max-width: calc(100% - 24px); padding: 6px 14px; transform: translate(-50%, -50%);
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, .2); background: var(--ct-ctl-bg); color: #fff;
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  font: inherit; font-size: 12.5px; font-weight: 800; line-height: 1.2; text-align: center; cursor: pointer; white-space: nowrap; }
+.ct-fogtag svg { flex: none; width: 14px; height: 14px; color: var(--primary); }
+.ct-fogtag span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ct-fogtag:active { transform: translate(-50%, -50%) scale(.97); }
+.ct-placing .ct-fogtag { opacity: .45; }
+
+/* ---------- Час доби: вікна, ліхтарі, сяйво ---------- */
+.ct-glo { opacity: .2; transition: opacity .6s ease; }
+.ct-scene[data-time="evening"] .ct-glo { opacity: .75; }
+.ct-scene[data-time="night"] .ct-glo { opacity: 1; }
+.ct-scene[data-time="evening"] .ct-win, .ct-scene[data-time="night"] .ct-win { fill: var(--ct-win-lit); }
+.ct-scene[data-time="evening"] .ct-win:nth-of-type(5n+2) { fill: var(--ct-win-off-eve); }
+.ct-scene[data-time="night"] .ct-win:nth-of-type(4n+3) { fill: var(--ct-win-off); }
+.ct-scene[data-time="night"] .ct-bulb { fill: #fff3b0; stroke: #fff3b0; }
+.ct-scene[data-time="evening"] .ct-lampglass, .ct-scene[data-time="night"] .ct-lampglass { fill: var(--ct-lamp); }
+
+/* ---------- Живі деталі ілюстрацій ---------- */
+.ct-spin { transform-box: fill-box; transform-origin: center; animation: ct-spin 16s linear infinite; }
+.ct-spin.ct-slow { animation-duration: 9s; }
+.ct-blink { animation: ct-blink 1.6s steps(1) infinite; }
+.ct-scene .ct-smk circle { transform-box: fill-box; transform-origin: center; animation: ct-smoke 3.4s ease-out infinite; }
+.ct-scene .ct-smk circle:nth-child(2) { animation-delay: 1.1s; }
+.ct-scene .ct-smk circle:nth-child(3) { animation-delay: 2.2s; }
+.ct-scene .ct-steam { animation: ct-steam 2.6s ease-in-out infinite; }
+.ct-scene .ct-water { animation: ct-water 1.8s ease-in-out infinite; }
+.ct-twk { animation: ct-twinkle 3.6s ease-in-out infinite; }
+/* у сцені — «покадрово» (кілька оновлень за секунду): великий статичний шар не перемальовується щокадру */
+.ct-sl .ct-spin { animation-timing-function: steps(48); }
+.ct-sl .ct-spin.ct-slow { animation-timing-function: steps(36); }
+.ct-scene .ct-sl .ct-smk circle { animation-timing-function: steps(8); }
+.ct-scene .ct-sl .ct-steam { animation-timing-function: steps(6); }
+.ct-scene .ct-sl .ct-water { animation-timing-function: steps(4); }
+.ct-sl .ct-twk { animation-timing-function: steps(4); }
+
+/* люди, птахи */
+/* ноги: дві пози, перемикає цикл руху (клас is-b) */
+.ct-ped .ct-lg { transform-box: fill-box; transform-origin: 50% 0; transform: skewX(24deg); }
+.ct-ped .ct-lg2, .ct-ped.is-b .ct-lg { transform: skewX(-24deg); }
+.ct-ped.is-b .ct-lg2 { transform: skewX(24deg); }
+.ct-ped.is-stop .ct-lg, .ct-still .ct-lg { transform: none; }
+.ct-birds .ct-wing { transform-box: fill-box; transform-origin: 50% 100%; animation: ct-flap .32s ease-in-out infinite alternate; }
+/* сцена поза екраном / рух на паузі — зупиняємо й CSS-анімації */
+.ct-scene.is-paused .ct-wing, .ct-scene.is-paused .ct-spin, .ct-scene.is-paused .ct-smk circle,
+.ct-scene.is-paused .ct-steam, .ct-scene.is-paused .ct-water, .ct-scene.is-paused .ct-blink, .ct-scene.is-paused .ct-twk,
+.ct-scene.is-paused .ct-gold { animation-play-state: paused; }
+
+/* ---------- Будівництво: «вистрибує» з пилом ---------- */
+.ct-bg { transform-box: fill-box; transform-origin: 50% 94%; }
+.ct-bg.ct-pop { animation: ct-pop .72s cubic-bezier(.2, 1.5, .4, 1) both; }
+.ct-bg.ct-upg { animation: ct-upg .8s cubic-bezier(.2, 1.4, .4, 1) both; }
+.ct-hide { opacity: 0; }
+.ct-poof { position: absolute; left: 50%; bottom: 16%; z-index: 7; width: 0; height: 0; pointer-events: none; }
+.ct-poof i { position: absolute; left: -5px; top: -4px; width: 10px; height: 8px; border-radius: 50%; background: var(--ct-dust); animation: ct-poof .75s ease-out forwards; }
+.ct-poof.is-upg i { background: var(--ct-pip-on); width: 7px; height: 7px; }
+.ct-poof i:nth-child(1) { --ct-px: -30px; --ct-py: -6px; }
+.ct-poof i:nth-child(2) { --ct-px: 30px; --ct-py: -6px; }
+.ct-poof i:nth-child(3) { --ct-px: -22px; --ct-py: 8px; }
+.ct-poof i:nth-child(4) { --ct-px: 22px; --ct-py: 8px; }
+.ct-poof i:nth-child(5) { --ct-px: -10px; --ct-py: -18px; }
+.ct-poof i:nth-child(6) { --ct-px: 12px; --ct-py: -20px; }
+.ct-poof i:nth-child(7) { --ct-px: -36px; --ct-py: 2px; }
+.ct-poof i:nth-child(8) { --ct-px: 36px; --ct-py: 2px; }
+.ct-coinpop { position: absolute; left: 50%; top: 4%; z-index: 70; padding: 2px 7px; border-radius: 999px; background: var(--primary); color: #121212;
+  box-shadow: 0 2px 0 #a77800, 0 6px 14px var(--ct-shadow-soft); font-family: var(--font-display); font-weight: 800; font-size: 11px; white-space: nowrap; pointer-events: none; animation: ct-coinpop 1.7s ease-out forwards; }
+
+/* ==========================================================
+   МОЇ БОНУСИ
+   ========================================================== */
+.ct-bon-row { align-items: center; }
+.ct-bon-art { flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 14px; }
+.ct-bon-art:active { transform: scale(.95); }
+.ct-bon-sub { font-size: 12.5px; color: var(--text-muted); line-height: 1.3; }
+.ct-bon-row .k-row-title { white-space: normal; line-height: 1.25; }
+.ct-bon-row .k-chip { flex: none; }
+.ct-cd { gap: 4px; }
+.ct-claim { flex: none; min-height: 44px; }
+.ct-req-h { margin: 12px 2px 0; }
+.ct-req { padding: 9px 2px; }
+.ct-req-ico { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--surface-3); font-size: 17px; }
+.ct-req .k-chip { flex: none; }
+
+/* ==========================================================
+   ІЛЮСТРАЦІЯ НА ПІДКЛАДЦІ (шторки, бонуси, плашка, каталог)
+   ========================================================== */
+.ct-g-grass { --ct-gt1: var(--ct-grass-1); --ct-gt2: var(--ct-grass-2); --ct-gte: var(--ct-grass-edge); }
+.ct-g-yard { --ct-gt1: var(--ct-yard-1); --ct-gt2: var(--ct-yard-2); --ct-gte: var(--ct-yard-edge); }
+.ct-g-plaza { --ct-gt1: var(--ct-plaza-1); --ct-gt2: var(--ct-plaza-2); --ct-gte: var(--ct-plaza-edge); }
+.ct-g-soil { --ct-gt1: var(--ct-soil-1); --ct-gt2: var(--ct-soil-2); --ct-gte: var(--ct-soil-edge); }
+.ct-g-park { --ct-gt1: var(--ct-park-1); --ct-gt2: var(--ct-park-2); --ct-gte: var(--ct-park-edge); }
+.ct-g-water { --ct-gt1: var(--ct-pond-1); --ct-gt2: var(--ct-pond-2); --ct-gte: var(--ct-pond-edge); }
+.ct-g-rock { --ct-gt1: var(--ct-rock-1); --ct-gt2: var(--ct-rock-2); --ct-gte: var(--ct-rock-edge); }
+.ct-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ct-art { --ct-gt1: var(--ct-grass-1); --ct-gt2: var(--ct-grass-2); --ct-gte: var(--ct-grass-edge);
+  position: relative; display: block; flex: none; width: 48px; height: 48px; border-radius: 14px;
+  background: linear-gradient(165deg, var(--ct-gt1), var(--ct-gt2)); box-shadow: inset 0 1px 0 var(--ct-hi), 0 3px 0 var(--ct-gte); }
+.ct-art .ct-svg { position: absolute; left: 4%; top: 2%; width: 92%; height: 92%; }
+.ct-art-xs { width: 40px; height: 40px; border-radius: 12px; }
+.ct-art-sm { width: 52px; height: 52px; border-radius: 15px; }
+.ct-art-lg { width: 112px; height: 112px; border-radius: 28px; }
+
+/* ==========================================================
+   ШТОРКИ
+   ========================================================== */
+.ct-sheet { display: flex; flex-direction: column; gap: 12px; }
+.ct-have { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-muted); white-space: nowrap; }
+.ct-have b { font-family: var(--font-display); font-size: 17px; color: var(--primary); font-variant-numeric: tabular-nums; }
+.ct-noroom { padding: 10px 12px; border-radius: 14px; background: var(--primary-soft); color: var(--text); }
+.ct-sheet-filters { position: sticky; top: -1px; z-index: 3; margin: 0 -18px; padding: 6px 18px; background: var(--surface); }
+.ct-sheet-filters .k-filter { flex: 1 1 auto; min-width: 44px; min-height: 44px; padding: 0 8px; }
+@media (max-width: 359px) { .ct-sheet-filters .k-filter { font-size: 11px; letter-spacing: .02em; padding: 0 6px; } }
+
+/* каталог — сітка карток (як «Магазин» у VPDK BONUS): 2 колонки на телефоні, 3 — ширше */
+.ct-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.ct-opt { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: 1.5px solid var(--border-strong); border-radius: 20px;
+  background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform .1s ease; }
+.ct-opt:active { transform: scale(.98); }
+.ct-opt.is-gift { border-color: rgba(60, 255, 42, .45); }
+.ct-opt-art { --ct-gt1: var(--ct-grass-1); position: relative; display: block; aspect-ratio: 1.22;
+  background: radial-gradient(58% 34% at 50% 80%, color-mix(in srgb, var(--ct-gt1) 75%, transparent), transparent 100%), linear-gradient(180deg, var(--ct-art-bg-1), var(--ct-art-bg-2)); }
+.ct-opt-art .ct-svg { position: absolute; left: 50%; top: 4%; width: auto; height: 96%; aspect-ratio: 1; transform: translateX(-50%); }
+.ct-opt-tag { position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 8px;
+  background: rgba(0, 0, 0, .55); color: var(--text); font-size: 10px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.ct-opt-tag.is-new { background: var(--lime); color: #0b0b0d; }
+.ct-opt-tag.is-gift { background: var(--lime); color: #0b0b0d; }
+.ct-opt-body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; padding: 9px 10px 10px; border-top: 1px solid var(--border); }
+.ct-opt-name { font-weight: 800; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.ct-opt-perk { font-size: 12px; font-weight: 700; line-height: 1.25; color: var(--success); }
+.ct-opt.is-off .ct-opt-perk { color: var(--text-muted); }
+.ct-opt-foot, .ct-price { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 6px; white-space: nowrap; }
+.ct-price { font-family: var(--font-display); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--primary); }
+.ct-price.is-short { color: var(--danger); }
+.ct-price.is-free { font-family: var(--font); font-size: 12.5px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: var(--success); }
+.ct-opt-foot { font-size: 12px; font-weight: 800; color: var(--text-muted); white-space: normal; line-height: 1.2; }
+.ct-opt-foot svg { flex: none; width: 14px; height: 14px; }
+.ct-opt-foot.is-lock { color: var(--primary); }
+.ct-opt.is-lock .ct-opt-art .ct-svg, .ct-opt.is-stage .ct-opt-art .ct-svg { filter: grayscale(.85) brightness(.6); }
+.ct-opt.is-max .ct-opt-art .ct-svg { opacity: .55; }
+.ct-opt.is-lock, .ct-opt.is-stage, .ct-opt.is-max { background: var(--surface); border-color: var(--border); }
+
+/* будівля */
+.ct-det { display: flex; flex-direction: column; gap: 12px; }
+.ct-det-hero { display: flex; align-items: center; gap: 14px; }
+.ct-det-lvl { font-family: var(--font-display); font-weight: 800; font-size: 15px; margin-bottom: 6px; }
+.ct-bigpips { display: flex; gap: 6px; margin-bottom: 10px; }
+.ct-bigpips i { width: 26px; height: 8px; border-radius: 4px; background: var(--ring-track); }
+.ct-bigpips i.on { background: var(--grad-coin); }
+.ct-det-gives { font-family: var(--font-display); font-weight: 800; font-size: 17px; line-height: 1.2; color: var(--primary); }
+.ct-det-note { margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); line-height: 1.3; }
+.ct-bstate { padding: 11px 12px; border-radius: 14px; background: var(--surface-2); font-size: 14px; font-weight: 700; line-height: 1.35; }
+.ct-bstate.is-ready { background: var(--success-soft); }
+.ct-next { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border-radius: 18px; background: var(--surface-2); border: 1px solid var(--border); }
+.ct-next-l { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); }
+.ct-next b { display: block; font-size: 15px; font-weight: 800; line-height: 1.25; }
+.ct-det-acts { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; padding-bottom: 6px; }
+.ct-det-acts .k-btn { white-space: normal; line-height: 1.15; }
+.ct-maxed { text-align: center; font-weight: 900; color: var(--primary); padding: 8px; text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
+
+/* стадії */
+.ct-st-prog { display: flex; flex-direction: column; gap: 8px; }
+.ct-st-prog-t { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; color: var(--text-muted); font-weight: 700; }
+.ct-st-prog-t b { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ct-sts { display: flex; flex-direction: column; gap: 8px; }
+.ct-st { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--surface-2); border: 1.5px solid transparent; }
+.ct-st.is-now { border-color: rgba(255, 184, 0, .55); background: var(--primary-soft); }
+.ct-st-ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--surface-3); font-size: 22px; }
+.ct-st:not(.is-now):not(.is-past) .ct-st-ico { filter: grayscale(1); opacity: .55; }
+.ct-st b { display: block; font-weight: 800; }
+.ct-st span > span { font-size: 12.5px; color: var(--text-muted); }
+.ct-st-ok { flex: none; color: var(--success); font-weight: 900; }
+.ct-stageup { text-align: center; }
+.ct-stageup-ico { font-size: 68px; line-height: 1; margin: 4px 0 10px; animation: ct-pop .8s cubic-bezier(.2, 1.5, .4, 1) both; }
+.ct-perks { text-align: left; margin: 12px 0 0; padding: 12px 14px 12px 32px; border-radius: 18px; background: var(--success-soft); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+
+/* назва міста */
+.ct-input { width: 100%; min-height: 50px; margin-top: 8px; padding: 12px 14px; border-radius: 16px; border: 1.5px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: 18px; outline: none; }
+.ct-input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); }
+.ct-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ct-ideas .k-filter { min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 13.5px; }
+
+/* ==========================================================
+   АНІМАЦІЇ
+   ========================================================== */
+@keyframes ct-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes ct-spin { to { transform: rotate(360deg); } }
+@keyframes ct-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@keyframes ct-gift { 0%, 100% { transform: translateY(0) rotate(0); } 20% { transform: translateY(-3px) rotate(-8deg); } 40% { transform: translateY(0) rotate(6deg); } 60% { transform: translateY(-1px) rotate(0); } }
+@keyframes ct-smoke { 0% { transform: translate(0, 0) scale(.6); opacity: .9; } 100% { transform: translate(5px, -12px) scale(1.5); opacity: 0; } }
+@keyframes ct-steam { 0%, 100% { opacity: .9; transform: translateY(0); } 50% { opacity: .35; transform: translateY(-1.5px); } }
+@keyframes ct-water { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes ct-flap { to { transform: scaleY(-.5); } }
+@keyframes ct-pin { 0%, 100% { transform: translate(-50%, 0) scale(1); } 50% { transform: translate(-50%, -4px) scale(1.08); } }
+@keyframes ct-ring { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes ct-gold { 0%, 100% { stroke-opacity: 1; fill-opacity: .2; } 50% { stroke-opacity: .55; fill-opacity: .42; } }
+@keyframes ct-pop { 0% { transform: translateY(30%) scale(.2); opacity: 0; } 55% { transform: translateY(-10%) scale(1.15); opacity: 1; } 75% { transform: translateY(0) scale(.94); } 100% { transform: none; } }
+@keyframes ct-upg { 0% { transform: none; } 30% { transform: translateY(-14%) scale(1.18); } 60% { transform: translateY(0) scale(.95); } 100% { transform: none; } }
+@keyframes ct-poof { 0% { transform: translate(0, 0) scale(.5); opacity: 1; } 100% { transform: translate(var(--ct-px), var(--ct-py)) scale(1.5); opacity: 0; } }
+@keyframes ct-coinpop { 0% { transform: translate(-50%, 6px) scale(.6); opacity: 0; } 15% { transform: translate(-50%, -4px) scale(1.08); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-50%, -34px) scale(1); opacity: 0; } }
+@keyframes ct-lotshake { 0%, 100% { transform: translate(-50%, -100%); box-shadow: none; } 25% { transform: translate(calc(-50% - 5px), -100%); box-shadow: inset 0 0 0 2px rgba(255, 77, 94, .8); } 75% { transform: translate(calc(-50% + 5px), -100%); box-shadow: inset 0 0 0 2px rgba(255, 77, 94, .8); } }
+@keyframes ct-slide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Вузькі екрани ---------- */
+@media (max-width: 380px) {
+  .ct-inc-big .k-stat-val { font-size: 32px; }
+  .ct-bon { padding: 16px 14px; }
+  .ct-bon-row { gap: 10px; }
+  .ct-bon-row .ct-art-sm { width: 46px; height: 46px; border-radius: 14px; }
+  .ct-bon-row .k-row-title { font-size: 14px; }
+  .ct-claim { padding: 7px 10px; }
+  .ct-stage-chip { padding: 0 10px; }
+  .ct-art-lg { width: 96px; height: 96px; border-radius: 24px; }
+  .ct-det-hero { gap: 12px; }
+  .ct-fogtag { font-size: 11.5px; padding: 6px 12px; }
+}
+@media (max-width: 340px) {
+  .ct-claim { padding: 7px 9px; font-size: 11px; letter-spacing: .02em; }
+  .ct-bon-row .k-row-title { font-size: 13.5px; }
+  .ct-opts { gap: 8px; }
+  .ct-opt-body { padding: 8px 8px 9px; }
+  .ct-opt-name { font-size: 13.5px; }
+  .ct-opt-perk { font-size: 11.5px; }
+}
+
+/* ---------- Менше руху: статична сцена ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .ct-spin, .ct-blink, .ct-smk circle, .ct-steam, .ct-water, .ct-twk, .ct-wing, .ct-gold,
+  .ct-mark-gift, .ct-pin, .ct-pin::after, .ct-placebar { animation: none !important; }
+  .ct-smk { display: none; }
+  .ct-bg.ct-pop, .ct-bg.ct-upg, .ct-poof i, .ct-coinpop, .ct-stageup-ico { animation-duration: .01ms !important; }
+}
+.ct-stageup-big { font-size: 128px; margin: 0; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .5)); }

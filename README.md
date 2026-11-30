@@ -1,25 +1,9 @@
-# VPDK Bonus V155
+# VPDK BONUS 2.0 («Колонія»)
 
-Ця збірка зберігає основну логіку V154 без `Goals`, але виносить **усі звіти активаторів в окрему Google-таблицю `Activators projective`**.
+Мотиваційна гра для операторів: командна експедиція, власне місто й аукціон вільного часу.
 
-Основні зміни:
+- **Фронтенд** — `6-koloniya/` (чистий JS, PWA). Netlify збирає його командою `node tools/build-web.mjs`.
+- **Бекенд** — `backend/` (Python FastAPI + MongoDB) на Render: вхід через пошту й пароль (наявні акаунти працюють), прогрес кожного гравця.
+- **Деплой і налаштування** описано в [DEPLOY.md](DEPLOY.md).
 
-- основні продажні/депозитні звіти, `Schedule`, кеш і командні повідомлення залишаються в `Електронна таблиця без назви`;
-- `Goals` не читається і не записується;
-- ціль кожної проекції залишається фіксованою `100%`;
-- PUMB Online і Card activation більше не читаються з `Activation Deb` / `Activation CC` основної таблиці;
-- для активаторів використовується окремий `ACTIVATORS_SPREADSHEET_ID`;
-- підтримані окремі projection / transformation / giving аркуші та періоди month / yesterday;
-- `Schedule` і решта напрямків не змінювались.
-
-Інструкція: `VPDK-BONUS-V155-INSTALL.md`.
-
-Основний Apps Script: `integrations/google-sheets/Code.gs`.
-
-Перевірки:
-
-```bash
-node test_report_source_v155.js
-node test_activators_source_v155.js
-node test_activation_reports_v125.js
-```
+Локально без сервера (демо): `python serve.py` → http://localhost:4173/6-koloniya/

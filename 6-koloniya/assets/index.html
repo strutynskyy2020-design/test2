@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Картинки гри</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@500;700;900&family=Unbounded:wght@800;900&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #0b0b0d; --s1: #16161a; --s2: #1d1d22; --s3: #27272e; --line: rgba(255,255,255,.12); --text: #fff; --muted: #9a9aa6; --gold: #ffb800; --ok: #3cff2a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 500 15px/1.45 Onest, system-ui, sans-serif; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+    h1 { font: 900 26px/1.1 Unbounded, sans-serif; text-transform: uppercase; margin: 0 0 6px; }
+    h1 b { color: var(--gold); }
+    h2 { font: 900 18px/1.2 Unbounded, sans-serif; text-transform: uppercase; margin: 34px 0 4px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    h2 span { font: 700 13px Onest, sans-serif; text-transform: none; color: var(--muted); }
+    .lead { color: var(--muted); margin: 0 0 18px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 18px 0; }
+    .step { background: var(--s1); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+    .step i { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(255,184,0,.15); color: var(--gold); font-style: normal; font-weight: 900; margin-right: 6px; }
+    .step code, .note code, .file { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: #ffd24d; background: rgba(255,184,0,.1); padding: 1px 6px; border-radius: 6px; word-break: break-all; }
+    .bar { display: flex; align-items: center; gap: 12px; margin: 6px 0 0; }
+    .bar .track { flex: 1; height: 12px; border-radius: 8px; background: var(--s3); overflow: hidden; }
+    .bar .track i { display: block; height: 100%; background: linear-gradient(90deg, #ffd24d, #ff9d00); }
+    .bar b { font-family: Unbounded, sans-serif; white-space: nowrap; }
+    .tips { background: var(--s1); border: 1px dashed rgba(255,184,0,.4); border-radius: 16px; padding: 12px 16px; color: var(--muted); font-size: 14px; }
+    .tips b { color: var(--text); }
+    .note { color: var(--muted); font-size: 13.5px; margin: 0 0 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+    .card { display: flex; flex-direction: column; gap: 10px; background: var(--s1); border: 1.5px solid var(--line); border-radius: 18px; padding: 12px; }
+    .card.done { border-color: rgba(60,255,42,.45); }
+    .top { display: flex; gap: 12px; align-items: center; }
+    .pic { width: 84px; height: 84px; flex: none; border-radius: 14px; display: grid; place-items: center; overflow: hidden;
+      background: repeating-conic-gradient(#202027 0 25%, #18181d 0 50%) 0 0 / 16px 16px; border: 1px solid var(--line); color: var(--muted); font-size: 26px; }
+    .pic img { width: 100%; height: 100%; object-fit: contain; }
+    .meta { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .meta b { font-weight: 900; }
+    .st { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .done .st { color: var(--ok); }
+    .prompt { margin: 0; padding: 10px; border-radius: 12px; background: var(--s2); color: #d8d8e0; font: 12.5px/1.45 ui-monospace, Consolas, monospace; max-height: 120px; overflow: auto; white-space: pre-wrap; }
+    .row { display: flex; gap: 8px; }
+    button { font: 900 13px Onest, sans-serif; text-transform: uppercase; letter-spacing: .04em; border: 0; border-radius: 12px; padding: 10px 14px; cursor: pointer; }
+    .copy { flex: 1; background: linear-gradient(180deg, #ffe98a, #ffb800); color: #1a1200; box-shadow: 0 3px 0 #a35a00; }
+    .copy:active { transform: translateY(2px); box-shadow: 0 1px 0 #a35a00; }
+    .copy.ok { background: linear-gradient(180deg, #a6ff85, #2fcf14); box-shadow: 0 3px 0 #127a08; color: #062200; }
+    .ghost { background: var(--s3); color: var(--text); }
+    a { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Картинки <b>гри</b></h1>
+    <p class="lead">Промти для генерації аватарок, рамок, емблем ліг, призів, планет, будівель міста та іконок. Поки картинки немає, гра малює власну — тож додавати можна поступово.</p>
+
+    <div class="steps">
+      <div class="step"><i>1</i>Натисніть <b>«Копіювати»</b> біля потрібної картинки.</div>
+      <div class="step"><i>2</i>Вставте промт у генератор зображень (ChatGPT, Midjourney, Leonardo, Ideogram…) і збережіть результат як <b>PNG</b>.</div>
+      <div class="step"><i>3</i>Назвіть файл точно як указано (наприклад <code>frame-gold.png</code>) і покладіть у папку <code>6-koloniya/assets/frames/</code>.</div>
+      <div class="step"><i>4</i>Оновіть гру — картинка зʼявиться сама. На цій сторінці вона позначиться зеленим.</div>
+    </div>
+
+    <div class="tips">
+      <b>Поради.</b> Генеруйте одну групу за раз — так стиль буде однаковим. Якщо генератор не вміє прозорий фон, попросіть «on a plain solid green background» і приберіть фон у remove.bg або Photoshop.
+      Найкращий розмір — 1024×1024. Під час запуску <code>serve.py</code> сам стискає нові PNG у легкі WebP (рамки ще й вирівнює по центру), а оригінали переносить у папку <code>assets-original</code>. Стиснути без запуску сервера (або для звичайного хостингу): <code>python serve.py --optimize</code>.
+    </div>
+
+    <div class="bar"><div class="track"><i id="prog" style="width:0%"></i></div><b id="count">0 / 0</b></div>
+    <div id="groups"></div>
+  </div>
+
+  <script src="prompts.js"></script>
+  <script>
+    (function () {
+      const data = window.ASSET_PROMPTS;
+      const host = document.getElementById('groups');
+      const esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+      function copy(text, btn) {
+        function ok() { btn.classList.add('ok'); btn.textContent = 'Скопійовано ✓'; setTimeout(function () { btn.classList.remove('ok'); btn.textContent = 'Копіювати'; }, 1600); }
+        if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(ok, fallback); } else fallback();
+        function fallback() { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); ok(); } catch (e) { /* ignore */ } t.remove(); }
+      }
+      function render(files) {
+        const have = {};
+        files.forEach(function (f) { const m = /^(.+)\.(webp|png|jpe?g|svg)$/i.exec(f); if (m) have[m[1].toLowerCase()] = f; });
+        let total = 0, done = 0;
+        host.innerHTML = data.groups.map(function (g) {
+          return '<h2>' + esc(g.title) + ' <span>папка assets/' + esc(g.folder) + ' · ' + esc(g.size) + '</span></h2><p class="note">' + esc(g.note) + '</p><div class="grid">' +
+            g.items.map(function (it) {
+              total++;
+              const f = have[it.slot.toLowerCase()];
+              if (f) done++;
+              const file = it.slot.split('/').pop() + '.png';
+              return '<div class="card' + (f ? ' done' : '') + '"><div class="top"><div class="pic">' + (f ? '<img src="' + esc(f) + '" alt="">' : '🖼️') + '</div>' +
+                '<div class="meta"><b>' + esc(it.name) + '</b><span class="file">assets/' + esc(it.slot.split('/')[0]) + '/' + esc(file) + '</span><span class="st">' + (f ? '✓ Додано' : 'Ще немає') + '</span></div></div>' +
+                '<pre class="prompt">' + esc(it.prompt) + '</pre>' +
+                '<div class="row"><button class="copy" type="button" data-p="' + esc(it.prompt) + '">Копіювати</button><button class="ghost" type="button" data-f="' + esc(file) + '">Назва файлу</button></div></div>';
+            }).join('') + '</div>';
+        }).join('');
+        document.getElementById('count').textContent = done + ' / ' + total;
+        document.getElementById('prog').style.width = (total ? (done / total) * 100 : 0) + '%';
+        host.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { copy(b.dataset.p, b); }; });
+        host.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { copy(b.dataset.f, b); setTimeout(function () { b.textContent = 'Назва файлу'; b.classList.remove('ok'); }, 1600); }; });
+      }
+      fetch('manifest.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { files: [] }; }).then(function (j) { render(j.files || []); }).catch(function () { render([]); });
+    })();
+  </script>
+</body>
+</html>

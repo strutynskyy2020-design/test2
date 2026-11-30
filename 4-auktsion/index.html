@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Аукціон бонусів</title>
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="app">
+    <section class="auk-hero">
+      <div class="auk-hero-text">
+        <div class="auk-hero-badges">
+          <span class="badge badge-primary" id="weekBadge">🗓️ Тиждень</span>
+          <span class="badge">⚡ Демо: таймери прискорені</span>
+        </div>
+        <h1>Аукціон дефіцитних бонусів</h1>
+        <p class="muted">Ці бонуси не купиш — їх можна лише виграти. Ставте монети, зароблені на видачах, і забирайте найкраще.</p>
+      </div>
+      <button type="button" class="card auk-next" id="nextLot" aria-label="Лот, що завершується найближче"></button>
+    </section>
+
+    <div class="layout-side auk-layout">
+      <div class="auk-main">
+        <div class="tabs auk-tabs" role="tablist" aria-label="Розділи аукціону">
+          <button type="button" class="tab" role="tab" data-tab="lots" aria-selected="true">🔥 Активні лоти<span class="tab-count" data-count="lots"></span></button>
+          <button type="button" class="tab" role="tab" data-tab="my" aria-selected="false">🙋 Мої ставки<span class="tab-count" data-count="my"></span></button>
+          <button type="button" class="tab" role="tab" data-tab="won" aria-selected="false">🏆 Виграні<span class="tab-count" data-count="won"></span></button>
+          <button type="button" class="tab" role="tab" data-tab="results" aria-selected="false">📜 Результати<span class="tab-count" data-count="results"></span></button>
+        </div>
+
+        <section class="auk-panel" data-panel="lots" role="tabpanel">
+          <div class="lots-grid" id="lotsGrid"></div>
+        </section>
+        <section class="auk-panel" data-panel="my" role="tabpanel" hidden>
+          <div class="card" id="myPanel"></div>
+        </section>
+        <section class="auk-panel" data-panel="won" role="tabpanel" hidden>
+          <div class="card" id="wonPanel"></div>
+        </section>
+        <section class="auk-panel" data-panel="results" role="tabpanel" hidden>
+          <div class="card" id="resultsPanel"></div>
+        </section>
+
+        <section class="section auk-buy">
+          <div class="section-head">
+            <h2>🛒 Купити зараз</h2>
+            <span class="small muted">Без торгів — за фіксованою ціною</span>
+          </div>
+          <div class="buy-grid" id="buyGrid"></div>
+        </section>
+      </div>
+
+      <aside class="auk-side">
+        <div class="side-top">
+          <div class="card bal-card">
+            <div class="card-title">
+              <h3>👛 Ваш баланс</h3>
+              <span class="tiny muted num" id="balTotal"></span>
+            </div>
+            <div class="bal-grid">
+              <div class="bal-cell bal-cell-avail">
+                <div class="auk-label">Доступно</div>
+                <div class="bal-val num" id="balAvail"></div>
+              </div>
+              <div class="bal-cell">
+                <div class="auk-label">У резерві</div>
+                <div class="bal-val num" id="balRes"></div>
+              </div>
+            </div>
+            <div class="progress progress-coin progress-sm bal-bar" title="Частка доступних монет"><span id="balBar"></span></div>
+            <p class="tiny muted bal-note" id="balNote"></p>
+            <div class="divider"></div>
+            <div id="issue"></div>
+          </div>
+        </div>
+
+        <div class="side-rest">
+          <div class="card earn-card" id="earnCard"></div>
+
+          <div class="card rules-card">
+            <div class="card-title"><h3>📜 Правила</h3></div>
+            <ul class="rules">
+              <li><span aria-hidden="true">🔒</span><span>Поки ви лідер, монети ставки — <b>у резерві</b>: витратити їх деінде не можна.</span></li>
+              <li><span aria-hidden="true">↩️</span><span>Вашу ставку перебили — резерв <b>повертається миттєво</b>.</span></li>
+              <li><span aria-hidden="true">⏱️</span><span><b>Антиснайпінг:</b> ставка в останні 30 с подовжує лот на 30 с.</span></li>
+              <li><span aria-hidden="true">📈</span><span>Мінімальний крок — <b>+5%</b> від ставки, але не менше 20 🪙.</span></li>
+              <li><span aria-hidden="true">💳</span><span>Ставка не може бути більшою за доступний баланс.</span></li>
+              <li><span aria-hidden="true">🏆</span><span>Перемогли — монети списуються, а бонус передається на видачу.</span></li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="../shared/common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

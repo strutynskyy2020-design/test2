@@ -1,0 +1,89 @@
+{
+  "name": "VPDK BONUS 2.0",
+  "short_name": "VPDK BONUS",
+  "description": "Мотиваційний застосунок для операторів: Point за результат, командна експедиція, місто й аукціон вільного часу.",
+  "lang": "uk",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "categories": [
+    "productivity",
+    "business",
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Рейтинг",
+      "short_name": "Рейтинг",
+      "url": "./index.html#rating",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Аукціон",
+      "short_name": "Аукціон",
+      "url": "./index.html#auction",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Експедиція",
+      "short_name": "Експедиція",
+      "url": "./index.html#expedition",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Внести видачі (керівник)",
+      "short_name": "Внести",
+      "url": "./index.html?role=manager#manager",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ]
+}

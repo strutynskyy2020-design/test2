@@ -1,0 +1,416 @@
+/* ==========================================================
+   Концепт 3 — «Командна експедиція»
+   Лише власні токени + токени з ../shared/common.css
+   ========================================================== */
+
+:root {
+  /* Кольори команд в інтерфейсі */
+  --team-sokoly: #e07800;
+  --team-vovky: #0a8bd0;
+  --team-vedmedi: #14924a;
+
+  /* Кольори кораблів на карті (карта завжди темна) */
+  --ship-sokoly: #ffab3d;
+  --ship-vovky: #4fc8ff;
+  --ship-vedmedi: #5fe39a;
+
+  /* Космос */
+  --space-1: #0b0926;
+  --space-2: #1a1352;
+  --space-3: #3b2390;
+  --space-4: #0c4a6e;
+  --space-edge: #2a2366;
+  --space-text: #f1f0ff;
+  --space-muted: #b3b0e0;
+  --space-faint: #6e6aa8;
+  --label-bg: #120e38;
+  --label-edge: #3a3378;
+  --route: #a9a4ff;
+  --star: #ffffff;
+  --nebula-1: #8b5cf6;
+  --nebula-2: #22d3ee;
+  --map-ok: #4ade80;
+  --map-next: #ffc93d;
+  --map-err: #ff8a8a;
+  --flame-1: #ffd166;
+  --flame-2: #ff6b3d;
+  --map-shadow: 0 12px 30px rgba(27, 24, 56, .22);
+
+  /* Планети */
+  --earth-1: #9be7ff;
+  --earth-2: #3a7bff;
+  --earth-3: #173c94;
+  --land: #43d39e;
+  --atmo: #5ab8ff;
+  --moon-1: #f7f8fb;
+  --moon-2: #a7aec0;
+  --crater: #7c8498;
+  --station-hub: #e8eaf4;
+  --station-panel: #3567d8;
+  --station-line: #a9c4ff;
+  --mars-1: #ffc28e;
+  --mars-2: #e4561f;
+  --mars-3: #7a2610;
+  --rock-1: #c2b8ad;
+  --rock-2: #847a70;
+  --jup-1: #ffe6c2;
+  --jup-2: #d8843a;
+  --jup-band: #9c4f1d;
+  --jup-spot: #c23a1d;
+  --sat-1: #fff2bd;
+  --sat-2: #dba24a;
+  --sat-ring: #f3d58e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --team-sokoly: #ffab3d;
+    --team-vovky: #4fc8ff;
+    --team-vedmedi: #5fe39a;
+    --space-1: #05040f;
+    --space-2: #110c33;
+    --space-3: #2c1872;
+    --space-4: #07334e;
+    --space-edge: #2e2950;
+    --label-bg: #0c0928;
+    --map-shadow: 0 12px 30px rgba(0, 0, 0, .35);
+  }
+}
+:root[data-theme="dark"] {
+  --team-sokoly: #ffab3d;
+  --team-vovky: #4fc8ff;
+  --team-vedmedi: #5fe39a;
+  --space-1: #05040f;
+  --space-2: #110c33;
+  --space-3: #2c1872;
+  --space-4: #07334e;
+  --space-edge: #2e2950;
+  --label-bg: #0c0928;
+  --map-shadow: 0 12px 30px rgba(0, 0, 0, .35);
+}
+
+/* ---------- Каркас ---------- */
+.ex-top {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-areas:
+    "map side"
+    "rewards feed";
+  align-items: start;
+}
+.ex-map-card { grid-area: map; align-self: stretch; display: flex; flex-direction: column; }
+.ex-side { grid-area: side; display: grid; gap: 16px; min-width: 0; }
+.ex-rewards-card { grid-area: rewards; align-self: stretch; }
+.ex-feed-card { grid-area: feed; align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
+
+.ex-row2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
+
+@media (max-width: 960px) {
+  .ex-top {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "map" "side" "rewards" "feed";
+  }
+  .ex-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+  .ex-row2 { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- Шапка карти ---------- */
+.ex-map-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.ex-map-titles { min-width: 0; }
+.ex-eyebrow { font-size: 11.5px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+.ex-kpi { text-align: right; }
+.ex-kpi-pct { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; color: var(--primary); }
+.ex-kpi-sub { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+.ex-kpi-sub b { color: var(--text); }
+
+.ex-track { position: relative; margin: 4px 0 10px; }
+.ex-track .progress > span { background: linear-gradient(90deg, var(--team-sokoly), var(--coin)); }
+.ex-tick { position: absolute; top: 0; height: 10px; width: 3px; transform: translateX(-50%); background: var(--surface); }
+
+.ex-next { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font-size: 13.5px; margin-bottom: 12px; min-height: 22px; }
+.ex-next b { font-weight: 800; }
+
+/* ---------- Карта (завжди космос) ---------- */
+.ex-map {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  overflow: hidden;
+  color: var(--space-text);
+  background:
+    radial-gradient(70% 90% at 12% 0%, var(--space-3) 0%, transparent 62%),
+    radial-gradient(60% 80% at 100% 100%, var(--space-4) 0%, transparent 60%),
+    linear-gradient(160deg, var(--space-2), var(--space-1));
+  box-shadow: var(--map-shadow), inset 0 0 0 1px var(--space-edge);
+}
+.ex-map-svg { width: 100%; min-width: 0; }
+.ex-map.is-tall .ex-map-svg { max-width: 440px; margin: 0 auto; }
+.ex-map-svg svg { display: block; width: 100%; height: auto; }
+.ex-map text { font-family: var(--font); fill: var(--space-text); }
+
+.ex-star { fill: var(--star); }
+.ex-star.tw { animation: ex-twinkle 3.4s ease-in-out infinite; }
+@keyframes ex-twinkle { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+.ex-spark { fill: var(--star); opacity: .85; }
+
+.ex-route-glow { fill: none; stroke: var(--route); stroke-opacity: .08; stroke-width: 16; stroke-linecap: round; }
+.ex-route { fill: none; stroke: var(--route); stroke-opacity: .55; stroke-width: 3; stroke-dasharray: 1 11; stroke-linecap: round; }
+.ex-route-done { fill: none; stroke: var(--ship-sokoly); stroke-width: 4; stroke-linecap: round; }
+.ex-connector { stroke: var(--space-faint); stroke-width: 1.5; stroke-dasharray: 2 4; }
+
+/* Планети */
+.pl-orbit { fill: none; stroke: var(--space-muted); stroke-opacity: .45; stroke-width: 1.2; stroke-dasharray: 3 4; }
+.pl-strut { stroke: var(--station-line); stroke-width: 2; }
+.pl-panel { fill: var(--station-panel); stroke: var(--station-line); stroke-width: 1; }
+.pl-panel-line { stroke: var(--station-line); stroke-width: 1; opacity: .7; }
+.pl-torus { fill: none; stroke: var(--station-hub); stroke-width: 3.5; opacity: .9; }
+.pl-hub { fill: var(--station-hub); }
+.pl-beacon { fill: var(--map-next); animation: ex-blink 1.4s ease-in-out infinite; }
+@keyframes ex-blink { 50% { opacity: .15; } }
+.pl-beltband { fill: none; stroke: var(--rock-1); stroke-opacity: .18; stroke-width: 10; }
+.pl-ring { fill: none; stroke: var(--sat-ring); stroke-width: 5; }
+.pl-ring2 { fill: none; stroke: var(--sat-ring); stroke-width: 1.6; opacity: .6; }
+
+/* Стан чекпоінта */
+.cp-halo { fill: none; stroke: transparent; stroke-width: 2; }
+.cp.is-done .cp-halo { stroke: var(--map-ok); stroke-opacity: .45; }
+.cp.is-start .cp-halo { stroke: transparent; }
+.cp.is-next .cp-halo {
+  stroke: var(--map-next); stroke-width: 2.5; stroke-dasharray: 5 6;
+  transform-box: fill-box; transform-origin: center;
+  animation: ex-spin 14s linear infinite;
+}
+@keyframes ex-spin { to { transform: rotate(360deg); } }
+.cp.is-locked .cp-planet { opacity: .62; }
+.cp-check { display: none; }
+.cp.is-done .cp-check { display: inline; }
+.cp.is-start .cp-check { display: none; }
+.cp-check circle { fill: var(--map-ok); stroke: var(--space-1); stroke-width: 2; }
+.ex-map .cp-check text { fill: var(--space-1); font-size: 11px; font-weight: 800; }
+
+.cp-chip { fill: var(--label-bg); fill-opacity: .82; stroke: var(--label-edge); stroke-width: 1; }
+.cp-lab.is-done .cp-chip { stroke: var(--map-ok); stroke-opacity: .55; }
+.cp-lab.is-next .cp-chip { stroke: var(--map-next); stroke-width: 1.5; }
+.ex-map .cp-name { font-size: 17px; font-weight: 800; }
+.ex-map .cp-rew { font-size: 14px; font-weight: 700; fill: var(--space-muted); }
+.ex-map .cp-lab.is-done .cp-rew { fill: var(--map-ok); }
+.ex-map .cp-lab.is-next .cp-rew { fill: var(--map-next); }
+.ex-map .cp-lab.is-locked .cp-name { fill: var(--space-muted); }
+.ex-map .cp-lab[data-i="0"] .cp-rew { fill: var(--space-muted); }
+.cp-lab[data-i="0"] .cp-chip { stroke: var(--label-edge); stroke-opacity: 1; }
+.ex-map.is-tall .cp-name { font-size: 18px; }
+.ex-map.is-tall .cp-rew { font-size: 14px; }
+
+/* Кораблі */
+.ship { --c: var(--ship-vovky); }
+.ship[data-team="sokoly"] { --c: var(--ship-sokoly); }
+.ship[data-team="vovky"] { --c: var(--ship-vovky); }
+.ship[data-team="vedmedi"] { --c: var(--ship-vedmedi); }
+.ship-bob { animation: ex-bob 2.6s ease-in-out infinite; }
+@keyframes ex-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+.ship-hull { fill: var(--c); }
+.ship-badge { fill: var(--space-2); stroke: var(--c); stroke-width: 3; }
+.ship.is-me .ship-badge { stroke-width: 4; }
+.ship-ring {
+  fill: none; stroke: var(--c); stroke-width: 2;
+  transform-box: fill-box; transform-origin: center;
+  animation: ex-ring 2s ease-out infinite;
+}
+@keyframes ex-ring { 0% { transform: scale(.85); opacity: .85; } 100% { transform: scale(1.45); opacity: 0; } }
+.ex-map .ship-emoji { font-size: 17px; }
+.ex-map .ship.is-me .ship-emoji { font-size: 20px; }
+.ship-flame {
+  fill: var(--flame-1);
+  transform-box: fill-box; transform-origin: 100% 50%;
+  animation: ex-flicker .16s ease-in-out infinite alternate;
+}
+.ship-flame-turbo { fill: var(--flame-2); display: none; }
+.ship.turbo .ship-flame-turbo,
+.ship.thrust .ship-flame-turbo { display: inline; }
+.ship.thrust .ship-badge { stroke-width: 5; }
+@keyframes ex-flicker { from { transform: scaleX(.7); } to { transform: scaleX(1.1); } }
+.ship-tag rect { fill: var(--c); }
+.ex-map .ship-tag text { fill: var(--space-1); font-size: 12px; font-weight: 800; }
+
+.ex-map .ex-mfloat {
+  font-family: var(--font-display); font-size: 18px; font-weight: 700;
+  fill: var(--map-next); stroke: var(--space-1); stroke-width: 3px; paint-order: stroke;
+  animation: ex-mfloat 1.3s ease-out forwards;
+}
+.ex-map .ex-mfloat.err { fill: var(--map-err); }
+@keyframes ex-mfloat {
+  0% { opacity: 0; transform: translateY(8px); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-36px); }
+}
+
+/* Банер чекпоінта */
+.ex-banner {
+  position: absolute; left: 50%; top: 12px; z-index: 3;
+  width: min(calc(100% - 24px), 480px);
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 44px 12px 14px; border-radius: 16px;
+  background: linear-gradient(135deg, var(--primary), var(--primary-2));
+  color: var(--on-primary);
+  box-shadow: var(--shadow-lg);
+  transform: translate(-50%, -18px); opacity: 0;
+  transition: opacity .3s ease, transform .3s ease;
+}
+.ex-banner.show { opacity: 1; transform: translate(-50%, 0); }
+.ex-banner[hidden] { display: none; }
+.ex-banner-icon { font-size: 34px; line-height: 1; flex: none; animation: ex-pop .6s ease; }
+@keyframes ex-pop { 0% { transform: scale(.3) rotate(-20deg); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+.ex-banner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ex-banner-text b { font-family: var(--font-display); font-weight: 600; font-size: 16px; }
+.ex-banner-text span { font-size: 13px; opacity: .92; }
+.ex-banner-x {
+  position: absolute; top: 8px; right: 8px; width: 28px; height: 28px;
+  border: 0; border-radius: 9px; cursor: pointer; font-size: 18px; line-height: 1;
+  background: color-mix(in srgb, var(--on-primary) 18%, transparent); color: var(--on-primary);
+}
+
+/* Легенда */
+.ex-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; font-size: 13px; }
+.ex-leg { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.ex-leg i { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); flex: none; }
+.ex-leg.is-me { color: var(--text); }
+.ex-legend-note { color: var(--text-muted); font-size: 12px; margin-left: auto; }
+
+/* ---------- Видачі ---------- */
+.ex-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; }
+.ex-rules-label { color: var(--text-muted); font-weight: 700; }
+.ex-rule { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; font-weight: 700; white-space: nowrap; }
+.ex-rule-err { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+.ex-today { margin-top: 10px; text-align: center; }
+.ex-err { color: var(--danger); font-weight: 700; }
+
+/* ---------- Перегони ---------- */
+.ex-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--success); }
+.ex-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: ex-live 1.6s ease-in-out infinite; }
+@keyframes ex-live { 50% { opacity: .25; } }
+.ex-team { gap: 10px; }
+.ex-place { font-size: 20px; width: 24px; text-align: center; flex: none; }
+.ex-team-av { box-shadow: 0 0 0 2px var(--tc); }
+.ex-team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ex-team-top { gap: 6px; min-width: 0; }
+.ex-team-bar > span { background: var(--tc); }
+.ex-race-gap { margin-top: 10px; }
+
+/* ---------- Нагороди ---------- */
+.ex-rewards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.ex-reward {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 12px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  transition: background .3s ease, border-color .3s ease, box-shadow .3s ease;
+}
+.ex-reward-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ex-reward-icon { font-size: 28px; line-height: 1; }
+.ex-reward-cp { font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-align: right; }
+.ex-reward-title { font-weight: 800; font-size: 14px; line-height: 1.3; }
+.ex-reward-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.ex-reward-status { display: flex; flex-direction: column; gap: 2px; }
+.ex-status { font-size: 12.5px; font-weight: 700; color: var(--success); }
+.ex-reward.is-done { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+.ex-reward.is-next { background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.ex-reward.is-locked .ex-reward-icon { filter: grayscale(1); opacity: .5; }
+.ex-reward.is-locked .ex-reward-title { color: var(--text-muted); }
+.ex-reward.is-fresh { animation: ex-fresh 1.2s ease 3; }
+@keyframes ex-fresh {
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--success) 35%, transparent); transform: scale(1.02); }
+}
+@media (max-width: 480px) {
+  .ex-rewards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ex-reward { padding: 10px; }
+  .ex-reward-icon { font-size: 24px; }
+  .ex-reward-title { font-size: 13px; }
+}
+
+/* ---------- Стрічка ---------- */
+.ex-feed-card > .card-title, .ex-feed-card > .tabs { flex: none; }
+.ex-feed { flex: 1 1 0; min-height: 220px; overflow-y: auto; margin: 10px -6px 0; padding: 0 6px; }
+@media (max-width: 960px) {
+  .ex-feed { flex: none; max-height: 420px; min-height: 260px; }
+}
+.ex-ev { align-items: flex-start; gap: 10px; padding: 9px 2px; }
+.ex-ev-icon { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); font-size: 16px; flex: none; }
+.ex-ev-me .ex-ev-icon { background: var(--primary-soft); }
+.ex-ev-rival .ex-ev-icon { background: var(--info-soft); }
+.ex-ev-body { min-width: 0; flex: 1; }
+.ex-ev-text { font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.ex-ev-time { font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+.ex-ev.is-new { animation: ex-in .6s ease; }
+@keyframes ex-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Внесок ---------- */
+.ex-member { gap: 10px; }
+.ex-member-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ex-member-top { gap: 6px; min-width: 0; }
+.ex-member-val { font-weight: 800; white-space: nowrap; }
+.ex-member-bar > span { background: linear-gradient(90deg, var(--tc), color-mix(in srgb, var(--tc) 55%, var(--coin))); }
+.ex-member.is-me .ex-member-bar > span { background: linear-gradient(90deg, var(--primary), var(--primary-2)); }
+.ex-bonus { margin-top: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); color: var(--text-muted); }
+.ex-bonus b { color: var(--text); }
+.ex-hint { margin-top: 10px; }
+
+.ex-stats3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.ex-stat { background: var(--surface-2); border-radius: 12px; padding: 10px; min-width: 0; }
+.ex-stat-label { font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.ex-stat-val { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.15; margin-top: 4px; }
+.ex-stat-sub { font-size: 12px; color: var(--text-muted); }
+.ex-stat-fuel { font-size: 12.5px; font-weight: 700; margin-top: 4px; }
+.ex-mini .list-row { padding: 8px 2px; font-size: 13.5px; gap: 8px; }
+.ex-mini .list-row b { white-space: nowrap; }
+.ex-note { margin-top: 8px; }
+
+/* ---------- Допомога та бусти ---------- */
+.ex-help { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .ex-help { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .ex-help { grid-template-columns: minmax(0, 1fr); } }
+.ex-boost, .ex-challenge { display: flex; flex-direction: column; gap: 12px; }
+.ex-boost-head { display: flex; gap: 12px; align-items: flex-start; }
+.ex-boost-icon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 24px; background: var(--surface-2); flex: none; }
+.ex-boost-titles { min-width: 0; }
+.ex-boost-titles h3 { margin-bottom: 4px; }
+.ex-boost-state { display: flex; flex-direction: column; gap: 6px; }
+.ex-boost-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ex-boost.is-active { border-color: var(--coin); box-shadow: 0 0 0 3px var(--coin-soft), var(--shadow); }
+
+.ex-challenge {
+  background: linear-gradient(160deg, var(--success-soft), var(--surface) 75%);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--border));
+}
+.ex-challenge .ex-boost-icon { background: var(--surface); }
+.ex-ch-count { font-family: var(--font-display); font-weight: 700; font-size: 18px; }
+.ex-ch-reward { padding: 8px 10px; border-radius: 12px; background: var(--surface); border: 1px dashed var(--border-strong); font-size: 13px; }
+.ex-challenge.is-complete { background: linear-gradient(160deg, var(--coin-soft), var(--surface) 75%); }
+.ex-challenge.is-active { border-color: var(--success); box-shadow: 0 0 0 4px var(--success-soft), var(--shadow); }
+
+/* ---------- Модальне вікно подяки ---------- */
+.ex-pick { display: grid; gap: 6px; margin: 8px 0 12px; }
+.ex-pick-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px;
+  cursor: pointer; background: var(--surface); font-size: 14px;
+}
+.ex-pick-item:hover { border-color: var(--border-strong); }
+.ex-pick-item:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.ex-pick-item input { accent-color: var(--primary); margin: 0; flex: none; }
+.ex-pick-label { font-size: 12px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+
+/* ---------- Мобільна адаптація ---------- */
+@media (max-width: 520px) {
+  .ex-map-card { padding: 12px; }
+  .ex-kpi { text-align: left; }
+  .ex-kpi-pct { font-size: 26px; }
+  .ex-banner { padding: 10px 40px 10px 12px; gap: 10px; }
+  .ex-banner-icon { font-size: 28px; }
+  .ex-banner-text b { font-size: 14px; }
+  .ex-legend-note { margin-left: 0; }
+  .ex-stat { padding: 8px; }
+  .ex-stat-val { font-size: 19px; }
+  .ex-hide-sm { display: none; }
+}

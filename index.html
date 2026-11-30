@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мотиваційна гра — прототипи</title>
+  <link rel="stylesheet" href="shared/common.css">
+  <style>
+    .hub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 6px; }
+    .hub-logo { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; }
+    .hub-logo b { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: var(--on-primary); font-size: 18px; }
+    .hero { padding: 28px 0 8px; max-width: 760px; }
+    .hero h1 { font-size: clamp(26px, 4.6vw, 44px); line-height: 1.1; }
+    .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--primary), var(--coin)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p { margin-top: 12px; font-size: 16px; color: var(--text-muted); }
+    .rules { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .concepts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); margin-top: 28px; }
+    .concept { display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: inherit; position: relative; overflow: hidden; transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+    .concept:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
+    .concept-top { display: flex; align-items: center; gap: 12px; }
+    .concept-emoji { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; font-size: 30px; background: var(--surface-2); border: 1px solid var(--border); flex: none; }
+    .concept-num { font-family: var(--font-display); font-size: 12px; color: var(--text-faint); }
+    .concept h2 { font-size: 18px; }
+    .concept p { color: var(--text-muted); font-size: 14px; }
+    .concept .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .concept .go { margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding-top: 6px; font-weight: 800; color: var(--primary); }
+    .concept .go span:last-child { transition: transform .15s ease; }
+    .concept:hover .go span:last-child { transform: translateX(4px); }
+    .concept-main { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); background: linear-gradient(135deg, var(--primary-soft), var(--surface) 60%); }
+    .concept-main h2 { font-size: 22px; }
+    .concept-main p { max-width: 760px; }
+    .note { margin-top: 28px; }
+    .note ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-muted); }
+    .note li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="hub-head">
+      <div class="hub-logo"><b>🎮</b><span>Мотиваційна гра</span></div>
+      <button class="btn btn-ghost btn-icon" id="theme" title="Світла / темна тема" aria-label="Змінити тему">🌓</button>
+    </header>
+
+    <section class="hero">
+      <h1>5 прототипів: <em>видачі → монети → бонуси</em></h1>
+      <p>Кожен прототип — окрема концепція гри для операторів. Натискайте «Оформити видачу», щоб імітувати роботу, заробляйте монети та витрачайте їх на бонуси. Прогрес зберігається у браузері, у кожному прототипі є кнопка «Скинути».</p>
+      <div class="rules">
+        <span class="badge badge-success">✅ Видача без помилок · +10 🪙</span>
+        <span class="badge badge-coin">⭐ Клієнт поставив 5★ · +15 🪙</span>
+        <span class="badge badge-danger">⚠️ Помилка · 0 🪙</span>
+      </div>
+    </section>
+
+    <section class="concepts">
+      <a class="card concept concept-main" href="6-koloniya/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🪐</div>
+          <div><div class="concept-num">ОБ'ЄДНАНА ВЕРСІЯ · ЗАСТОСУНОК ДЛЯ ТЕЛЕФОНА</div><h2>Колонія</h2></div>
+        </div>
+        <p>Експедиція, місто й аукціон в одній грі. Керівник щодня вносить видачі за вчора, а норма дня рахується від результатів усіх операторів. Команда летить до Сатурна і відкриває будівлі в містах, а найкращі розігрують на аукціоні вільний час.</p>
+        <div class="tags"><span class="badge badge-primary">Команда</span><span class="badge badge-primary">Місто</span><span class="badge badge-primary">Аукціон</span><span class="badge badge-primary">Кабінет керівника</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+
+      <a class="card concept" href="1-liga/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🏆</div>
+          <div><div class="concept-num">КОНЦЕПЦІЯ 1</div><h2>Магазин + Ліга</h2></div>
+        </div>
+        <p>Класика: місячні сезони та ліги від Бронзи до Діаманта, рейтинг із зонами підвищення, щоденні квести, серії та магазин бонусів.</p>
+        <div class="tags"><span class="badge">Сезони</span><span class="badge">Рейтинг</span><span class="badge">Квести</span><span class="badge">Магазин</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+
+      <a class="card concept" href="2-misto/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🏙️</div>
+          <div><div class="concept-num">КОНЦЕПЦІЯ 2</div><h2>Власне місто</h2></div>
+        </div>
+        <p>Видачі дають ресурси, з яких оператор будує місто. Кожна будівля відкриває реальний бонус: кав'ярня, парк, бібліотека. Можна зазирнути в міста колег.</p>
+        <div class="tags"><span class="badge">Ресурси</span><span class="badge">Будівництво</span><span class="badge">Покращення</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+
+      <a class="card concept" href="3-ekspedytsiya/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🚀</div>
+          <div><div class="concept-num">КОНЦЕПЦІЯ 3</div><h2>Командна експедиція</h2></div>
+        </div>
+        <p>Команди летять картою до спільної мети. Кожна видача — паливо для корабля, а на контрольних точках відкриваються нагороди для всієї команди.</p>
+        <div class="tags"><span class="badge">Командна мета</span><span class="badge">Карта</span><span class="badge">Внесок</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+
+      <a class="card concept" href="4-auktsion/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🔨</div>
+          <div><div class="concept-num">КОНЦЕПЦІЯ 4</div><h2>Аукціон бонусів</h2></div>
+        </div>
+        <p>Дефіцитні бонуси (вихідний у п'ятницю, найкраще паркомісце) розігруються на аукціоні. Колеги перебивають ставки в реальному часі.</p>
+        <div class="tags"><span class="badge">Ставки</span><span class="badge">Таймери</span><span class="badge">Дефіцит</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+
+      <a class="card concept" href="5-battle-pass/index.html">
+        <div class="concept-top">
+          <div class="concept-emoji">🎟️</div>
+          <div><div class="concept-num">КОНЦЕПЦІЯ 5</div><h2>Battle Pass</h2></div>
+        </div>
+        <p>Сезонна шкала з 30 рівнями нагород: безкоштовна гілка для всіх і преміум-гілка за монети. Місії дають додатковий досвід.</p>
+        <div class="tags"><span class="badge">30 рівнів</span><span class="badge">Преміум</span><span class="badge">Місії</span></div>
+        <div class="go"><span>Відкрити прототип</span><span>→</span></div>
+      </a>
+    </section>
+
+    <section class="card card-soft note">
+      <h3>Що спільне для всіх концепцій</h3>
+      <ul>
+        <li>Монети нараховуються лише за якісні видачі, тому кількість не перемагає якість.</li>
+        <li>Досвід (XP) не витрачається: рівень і статус не падають після покупок.</li>
+        <li>Реальні бонуси потребують підтвердження керівника, а дефіцитні мають обмежену кількість.</li>
+        <li>У робочій версії видачі підтягуються з CRM / 1С автоматично, без ручного введення.</li>
+      </ul>
+    </section>
+  </main>
+  <script src="shared/common.js"></script>
+  <script>document.getElementById('theme').onclick = VPDK.toggleTheme;</script>
+</body>
+</html>

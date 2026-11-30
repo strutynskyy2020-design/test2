@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="uk" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>VPDK BONUS</title>
+  <meta name="description" content="Мотиваційна гра для операторів: командна експедиція, власне місто й аукціон вільного часу.">
+
+  <!-- Встановлення на головний екран (PWA) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="VPDK BONUS">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="game.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="expedition.css">
+  <link rel="stylesheet" href="city.css">
+  <link rel="stylesheet" href="auction.css">
+  <link rel="stylesheet" href="manager.css">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="cloud.css">
+  <!-- Сезонна тема. Основна зараз — новорічна. Після свят змініть 'newyear' на 'classic' (одне місце на всю гру).
+       Оператор може перемкнути тему в «Профіль → налаштування»; його вибір зберігається на пристрої. -->
+  <link rel="stylesheet" href="newyear.css">
+  <script>
+    window.VPDK_DEFAULT_THEME = 'newyear';
+    (function () { var t = window.VPDK_DEFAULT_THEME; try { t = localStorage.getItem('vpdk:theme') || localStorage.getItem('vpdk:theme-def') || t; } catch (e) {} if (t === 'newyear') document.documentElement.classList.add('theme-ny'); })();
+  </script>
+</head>
+<body class="k-app">
+  <div class="k-shell">
+    <header class="k-header" id="k-header"></header>
+    <button class="k-demo" id="k-demo" type="button" aria-label="Демо-керування: дата, роль, наступний день"></button>
+    <main class="k-main" id="views"></main>
+    <nav class="k-tabbar" id="k-tabbar" aria-label="Розділи"></nav>
+  </div>
+
+  <script src="../shared/common.js"></script>
+  <script src="config.js"></script>
+  <script src="core.js"></script>
+  <!-- Онлайн-режим: вхід через пошту й пароль і прогрес на сервері (якщо в config.js задано API) -->
+  <script src="cloud.js"></script>
+  <script src="ui.js"></script>
+  <script src="art.js"></script>
+  <script src="art-prizes.js"></script>
+  <!-- Ігровий шар: картинки з assets/, звуки, ліги, рамки, екран нагороди (Colony.game) -->
+  <script src="game.js"></script>
+  <!-- Модулі реєструють свої розділи через Colony.registerView(...) -->
+  <script src="expedition.js"></script>
+  <script src="city.js"></script>
+  <script src="auction.js"></script>
+  <script src="manager.js"></script>
+  <script src="admin.js"></script>
+  <!-- Оболонка: шапка, нижнє меню, Головна, Профіль, «Денний підсумок». Запускає Colony.boot() -->
+  <script src="app.js"></script>
+</body>
+</html>

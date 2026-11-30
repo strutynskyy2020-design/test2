@@ -1,0 +1,300 @@
+/* ==========================================================
+   Прототип 4 — «Аукціон дефіцитних бонусів»
+   Кольори — лише через змінні common.css та власні токени нижче.
+   ========================================================== */
+
+:root {
+  --auk-veil: rgba(255, 255, 255, .88);
+  --auk-glow: rgba(224, 154, 0, .55);
+  --auk-glow-me: rgba(21, 146, 74, .45);
+  --auk-glow-bad: rgba(212, 40, 40, .45);
+  --auk-icon-bg: linear-gradient(135deg, #efeaff 0%, #fff0cc 100%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --auk-veil: rgba(24, 21, 46, .9);
+    --auk-glow: rgba(255, 197, 61, .45);
+    --auk-glow-me: rgba(61, 220, 138, .4);
+    --auk-glow-bad: rgba(255, 122, 122, .45);
+    --auk-icon-bg: linear-gradient(135deg, #2c245e 0%, #3d300f 100%);
+  }
+}
+:root[data-theme="dark"] {
+  --auk-veil: rgba(24, 21, 46, .9);
+  --auk-glow: rgba(255, 197, 61, .45);
+  --auk-glow-me: rgba(61, 220, 138, .4);
+  --auk-glow-bad: rgba(255, 122, 122, .45);
+  --auk-icon-bg: linear-gradient(135deg, #2c245e 0%, #3d300f 100%);
+}
+
+[hidden] { display: none !important; }
+
+.auk-label {
+  font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--text-faint); line-height: 1.3;
+}
+.row-main { flex: 1; min-width: 0; }
+
+/* ---------- Шапка сторінки ---------- */
+.auk-hero {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; margin-bottom: 18px;
+}
+.auk-hero-text { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.auk-hero-text p { max-width: 620px; }
+.auk-hero-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.auk-next {
+  display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer;
+  padding: 12px 14px; flex: 0 1 360px; min-width: 0; max-width: 100%;
+  font: inherit; color: inherit; transition: border-color .2s ease;
+}
+.auk-next:hover { border-color: var(--border-strong); }
+.auk-next:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.auk-next-ic {
+  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+  font-size: 22px; background: var(--auk-icon-bg); flex: none;
+}
+.auk-next-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.auk-next-time { font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; flex: none; }
+.auk-next.is-urgent .auk-next-time { color: var(--danger); animation: auk-tick 1s ease-in-out infinite; }
+
+/* ---------- Вкладки ---------- */
+.auk-tabs { margin-bottom: 14px; scroll-margin-top: 90px; }
+.tab-count {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+  margin-left: 6px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted);
+  font-size: 11.5px; font-weight: 800; vertical-align: 1px;
+}
+.tab-count:empty { display: none; }
+.tab[aria-selected="true"] .tab-count { background: var(--primary-soft); color: var(--primary); }
+.tab-count.is-alert { background: var(--danger-soft); color: var(--danger); }
+
+/* ---------- Сітка лотів ---------- */
+.lots-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+
+.lot {
+  position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 12px;
+  padding: 16px; cursor: pointer;
+  transition: border-color .25s ease, background-color .25s ease;
+}
+.lot:hover { border-color: var(--border-strong); }
+.lot:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.lot-head { display: flex; gap: 12px; align-items: flex-start; }
+.lot-icon {
+  width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center;
+  font-size: 26px; background: var(--auk-icon-bg); flex: none;
+}
+.lot-icon-sm { width: 40px; height: 40px; border-radius: 12px; font-size: 21px; }
+.lot-hd { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; }
+.lot-new { display: none; margin-bottom: 4px; }
+.lot.is-new .lot-new { display: inline-flex; animation: auk-pop .4s ease; }
+.lot-title { font-size: 15px; line-height: 1.25; }
+.lot-desc {
+  font-size: 12.5px; color: var(--text-muted); margin-top: 4px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+.lot-stats {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 12px; background: var(--surface-2);
+  transition: background-color .3s ease;
+}
+.lot-bid { min-width: 0; }
+.lot-price {
+  display: inline-block; font-family: var(--font-display); font-weight: 700; font-size: 21px;
+  line-height: 1.25; padding: 0 4px; margin-left: -4px; border-radius: 8px; white-space: nowrap;
+  transform-origin: left center;
+}
+.lot-clock { text-align: right; flex: none; }
+.lot-clock .auk-label { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.lot-time { font-weight: 800; font-size: 19px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.lot-ext { display: none; text-transform: none; letter-spacing: 0; }
+.lot.is-ext .lot-ext { display: inline-flex; animation: auk-pop .35s ease; }
+.lbl-urgent { display: none; color: var(--danger); }
+.lot.is-urgent .lbl-normal { display: none; }
+.lot.is-urgent .lbl-urgent { display: inline; }
+.lot.is-urgent .lot-time { color: var(--danger); animation: auk-tick 1s ease-in-out infinite; }
+.lot.is-urgent { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.lot.is-critical .lot-stats { background: var(--danger-soft); }
+
+.lot-leader { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 14px; min-width: 0; }
+.lot-leader .badge { margin-left: auto; flex: none; }
+.lot-me { color: var(--success); }
+.lot-noone { color: var(--text-muted); font-size: 13px; }
+
+.lot-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; margin-top: auto; }
+.lot-meta { font-size: 12.5px; color: var(--text-muted); min-width: 0; }
+
+.lot.is-leading {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border));
+  background: color-mix(in srgb, var(--success-soft) 40%, var(--surface));
+}
+.lot.is-outbid { border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
+
+.lot-ended {
+  position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; padding: 18px; text-align: center;
+  background: var(--auk-veil); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: auk-fade .35s ease;
+}
+.lot-ended b { font-family: var(--font-display); font-weight: 600; font-size: 16px; }
+.lot-ended-icon { font-size: 34px; line-height: 1; animation: auk-pop .5s ease; }
+.lot-ended-who { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+
+/* Анімації ставок */
+.flash { animation: auk-flash .9s ease; }
+.lot.hit { animation: auk-hit .85s ease-out; }
+.lot.hit-me { animation: auk-hit-me .85s ease-out; }
+.lot.hit-bad { animation: shake .4s ease, auk-hit-bad .9s ease-out; }
+.lot-enter { animation: auk-enter .5s cubic-bezier(.2, .8, .2, 1); }
+
+@keyframes auk-flash {
+  0% { background: var(--coin-soft); color: var(--coin); transform: scale(1.12); }
+  60% { background: var(--coin-soft); }
+  100% { background: transparent; transform: none; }
+}
+@keyframes auk-hit { 0% { box-shadow: 0 0 0 0 var(--auk-glow), var(--shadow); } 100% { box-shadow: 0 0 0 16px transparent, var(--shadow); } }
+@keyframes auk-hit-me { 0% { box-shadow: 0 0 0 0 var(--auk-glow-me), var(--shadow); } 100% { box-shadow: 0 0 0 16px transparent, var(--shadow); } }
+@keyframes auk-hit-bad { 0% { box-shadow: 0 0 0 0 var(--auk-glow-bad), var(--shadow); } 100% { box-shadow: 0 0 0 18px transparent, var(--shadow); } }
+@keyframes auk-enter { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes auk-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes auk-pop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes auk-tick { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+
+/* ---------- Списки у вкладках ---------- */
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.panel-head .small b { color: var(--text); }
+.auk-row { cursor: default; align-items: center; }
+.auk-row[data-open] { cursor: pointer; }
+.auk-row[data-open]:hover .row-title { color: var(--primary); }
+.row-title { font-weight: 700; }
+.row-sub { font-size: 12.5px; color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 2px; }
+.row-sub b { color: var(--text); font-weight: 700; }
+.row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.row-who { display: inline-flex; align-items: center; gap: 4px; }
+.auk-row.is-win { background: var(--success-soft); border-radius: 12px; border-bottom-color: transparent; padding-left: 10px; padding-right: 10px; }
+.won-prog { width: 92px; }
+.won-pending { animation: auk-tick 1.4s ease-in-out infinite; }
+.auk-empty .btn { margin-top: 12px; }
+
+/* ---------- Купити зараз ---------- */
+.buy-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+.buy-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; }
+.buy-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.buy-icon { font-size: 26px; line-height: 1; }
+.buy-title { font-weight: 800; font-size: 14px; line-height: 1.25; }
+.buy-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.buy-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.buy-price { font-weight: 800; white-space: nowrap; }
+
+/* ---------- Бічна колонка ---------- */
+.auk-side, .side-top, .side-rest { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bal-cell { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.bal-cell-avail { background: var(--coin-soft); }
+.bal-val { font-family: var(--font-display); font-weight: 700; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bal-bar { margin-top: 12px; }
+.bal-note { margin-top: 8px; }
+
+.earn-list .list-row { padding: 8px 2px; gap: 10px; }
+.earn-ic { font-size: 18px; width: 24px; text-align: center; flex: none; }
+.earn-tip { margin-top: 10px; }
+.earn-stat { margin-top: 6px; }
+
+.rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px; }
+.rules li { display: flex; gap: 10px; align-items: flex-start; }
+.rules li > span:first-child { flex: none; width: 22px; text-align: center; }
+
+/* ---------- Модальне вікно ставки ---------- */
+.bidm { display: flex; flex-direction: column; gap: 14px; }
+.bidm-lot { display: flex; align-items: center; gap: 12px; }
+.bidm-title { font-weight: 800; font-size: 15px; line-height: 1.25; }
+.bidm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bidm-cell { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.bidm-price {
+  display: inline-block; font-family: var(--font-display); font-weight: 700; font-size: 19px;
+  white-space: nowrap; border-radius: 8px; padding: 0 4px; margin-left: -4px; transform-origin: left center;
+}
+.bidm-sub { margin-bottom: 6px; }
+.bidm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 72px; padding: 6px 12px; border-radius: 12px; line-height: 1.2; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-weight: 800; font-size: 14px; transition: border-color .15s ease, background-color .15s ease;
+}
+.chip small { font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.chip:hover { border-color: var(--border-strong); }
+.chip.is-on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.chip:disabled { opacity: .4; cursor: not-allowed; }
+.chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bidm-input { display: flex; flex-direction: column; gap: 6px; }
+.bidm-field {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 2px solid var(--border); border-radius: 12px; background: var(--surface);
+  transition: border-color .15s ease;
+}
+.bidm-field:focus-within { border-color: var(--primary); }
+.bidm-field.is-bad { border-color: var(--danger); }
+.bidm-field input {
+  flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: transparent;
+  font-family: var(--font-display); font-weight: 700; font-size: 20px; -moz-appearance: textfield; appearance: textfield;
+}
+.bidm-field input::-webkit-outer-spin-button,
+.bidm-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bidm-msg { min-height: 20px; font-weight: 600; margin-top: -6px; }
+.bidm-msg.is-ok { color: var(--success); }
+.bidm-msg.is-warn { color: var(--warn); }
+.bidm-msg.is-bad { color: var(--danger); }
+.bidm-bal {
+  display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 12px; background: var(--coin-soft);
+}
+
+/* ---------- Деталі лоту ---------- */
+.det { display: flex; flex-direction: column; gap: 14px; }
+.det-top { display: flex; gap: 14px; align-items: flex-start; }
+.det-top .lot-icon { width: 56px; height: 56px; font-size: 30px; border-radius: 16px; }
+.det-stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
+.det-stat { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.det-stat b { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.det-stat .t-urgent { color: var(--danger); }
+.det-watch { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.det-row { gap: 10px; }
+.det-who { flex: 1; min-width: 0; }
+.det-amt { white-space: nowrap; }
+
+/* ---------- Перемога ---------- */
+.win-box { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 6px 0 4px; }
+.win-icon {
+  width: 96px; height: 96px; border-radius: 28px; display: grid; place-items: center; font-size: 54px;
+  background: var(--auk-icon-bg); box-shadow: 0 0 0 6px var(--coin-soft); animation: auk-pop .6s ease;
+}
+.win-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+
+/* ---------- Кнопка в тості ---------- */
+.toast-btn {
+  margin-left: 8px; padding: 2px 9px; border-radius: 8px; cursor: pointer;
+  border: 1px solid currentColor; background: transparent; color: inherit;
+  font-weight: 800; font-size: 13px; vertical-align: 1px;
+}
+
+/* ---------- Адаптив ---------- */
+@media (max-width: 960px) {
+  .auk-side { display: contents; }
+  .side-top { order: -1; }
+  .auk-main { order: 1; }
+  .side-rest { order: 2; }
+  .auk-next { flex: 1 1 100%; }
+}
+@media (max-width: 520px) {
+  .auk-hero { margin-bottom: 14px; gap: 12px; }
+  .lot { padding: 14px; }
+  .lot-price { font-size: 19px; }
+  .lot-time { font-size: 17px; }
+  .bal-val { font-size: 18px; }
+  .row-side .btn { padding: 6px 9px; }
+  .won-prog { width: 72px; }
+}

@@ -1,0 +1,366 @@
+/* ==========================================================
+   VPDK BONUS 2.0 («Колонія») — дизайн-система мобільного застосунку.
+   Стиль узгоджено з чинним застосунком VPDK BONUS:
+   • темна тема (лише темна — простіше і впізнаваніше),
+   • золотий акцент (Point, активні вкладки та фільтри),
+   • жирні заголовки Unbounded, ВЕЛИКІ ЛІТЕРИ для плиток і фільтрів,
+   • яскраві плитки розділів з об'ємним нижнім краєм,
+   • нижнє меню з іконками: підпис лише в активної вкладки.
+   Підключається ПІСЛЯ ../shared/common.css і перевизначає його токени.
+   Префікс компонентів: k-   ·   Ширина застосунку: до var(--app-max).
+   ========================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800;900&family=Unbounded:wght@600;700;800;900&display=swap');
+
+/* ---------- Токени (тема завжди темна: html[data-theme="dark"]) ---------- */
+:root[data-theme] {
+  --app-max: 520px;
+  --tabbar-h: 74px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+
+  --font: 'Onest', 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Unbounded', 'Onest', system-ui, sans-serif;
+  --r-xl: 28px; --r-lg: 22px; --r-md: 16px; --r-sm: 12px;
+  --radius: 22px; --radius-sm: 14px;
+
+  --bg: #0b0b0d;
+  --bg-grad: none;
+  --surface: #16161a;
+  --surface-2: #1d1d22;
+  --surface-3: #27272e;
+  --border: rgba(255, 255, 255, .08);
+  --border-strong: rgba(255, 255, 255, .16);
+  --text: #ffffff;
+  --text-muted: #9a9aa6;
+  --text-faint: #62626c;
+
+  /* Золото — головний акцент (як Point і активні вкладки у VPDK BONUS) */
+  --primary: #ffb800;
+  --primary-2: #ffd24d;
+  --primary-soft: rgba(255, 184, 0, .14);
+  --primary-ink: #ffcf3d;
+  --on-primary: #121212;
+  --coin: #ffb800;
+  --coin-2: #ffd24d;
+  --coin-soft: rgba(255, 184, 0, .14);
+  --coin-ink: #121212;
+
+  /* Яскраві кольори плиток */
+  --lime: #3cff2a;   --lime-edge: #23b316;
+  --cyan: #00e5ff;   --cyan-edge: #0099b0;
+  --orange: #ff6a00; --orange-edge: #b34a00;
+  --violet: #8b6cff; --violet-edge: #5a3fd1;
+  --pink: #ff4fa3;   --pink-edge: #b8306f;
+
+  --xp: #00e5ff;
+  --xp-soft: rgba(0, 229, 255, .12);
+  --success: #3cff2a;
+  --success-soft: rgba(60, 255, 42, .12);
+  --warn: #ffb800;
+  --warn-soft: rgba(255, 184, 0, .14);
+  --danger: #ff4d5e;
+  --danger-soft: rgba(255, 77, 94, .14);
+  --info: #00e5ff;
+  --info-soft: rgba(0, 229, 255, .12);
+
+  --grad-primary: linear-gradient(135deg, #ffd24d 0%, #ffb800 100%);
+  --grad-coin: linear-gradient(135deg, #ffd24d 0%, #ffa000 100%);
+  --grad-success: linear-gradient(135deg, #6bff5c 0%, #3cff2a 100%);
+  --grad-orange: linear-gradient(100deg, #ffb300 0%, #ff6a00 100%);
+  --grad-space: radial-gradient(120% 90% at 20% 0%, #2a1f6e 0%, #15103d 45%, #0b0b0d 100%);
+  --grad-hero: linear-gradient(100deg, #ffb300 0%, #ff6a00 100%);
+
+  --glass: #0b0b0d;
+  --glass-border: rgba(255, 255, 255, .08);
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, .03) inset;
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, .7);
+  --shadow-tabbar: none;
+  --overlay: rgba(0, 0, 0, .7);
+  --ring-track: rgba(255, 255, 255, .08);
+  color-scheme: dark;
+}
+
+/* ---------- Основа ---------- */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+body.k-app { font-family: var(--font); font-size: 15px; background: var(--bg); color: var(--text); overscroll-behavior-y: none; }
+body.k-app h1, body.k-app h2, body.k-app h3 { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.01em; }
+.k-shell { position: relative; max-width: var(--app-max); margin: 0 auto; min-height: 100vh; min-height: 100dvh; background: var(--bg); }
+.k-main { padding: 8px 16px calc(var(--tabbar-h) + 28px + var(--safe-b)); }
+.k-view[hidden] { display: none; }
+.k-view { animation: k-view-in .22s ease both; }
+@keyframes k-view-in { from { opacity: 0; } to { opacity: 1; } }
+@media (min-width: 640px) {
+  body.k-app { background: #050506; }
+  .k-shell { box-shadow: 0 0 0 1px var(--border); }
+}
+
+/* ---------- Шапка: логотип + квадратні кнопки ---------- */
+.k-header {
+  position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: 8px;
+  padding: calc(12px + var(--safe-t)) 16px 12px; background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.k-logo { flex: 1; min-width: 0; font-family: var(--font-display); font-weight: 900; font-size: 19px; letter-spacing: -0.02em; white-space: nowrap; color: var(--text); text-decoration: none; }
+.k-logo b { color: var(--primary); font-weight: 900; }
+.k-logo small { font-size: 11px; color: var(--text-faint); font-weight: 700; margin-left: 4px; letter-spacing: 0; }
+.k-logo { overflow: hidden; text-overflow: clip; }
+@media (max-width: 390px) { .k-logo { font-size: 17px; } .k-logo small { display: none; } .k-header { gap: 6px; } }
+.k-icon-btn {
+  position: relative; width: 44px; height: 44px; border-radius: 14px; flex: none; cursor: pointer;
+  display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
+}
+.k-icon-btn svg { width: 21px; height: 21px; }
+.k-icon-btn.is-hot { border-color: var(--orange); color: var(--orange); background: rgba(255, 106, 0, .12); }
+.k-icon-btn:active { transform: scale(.95); }
+.k-badge-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10.5px; font-weight: 900; display: grid; place-items: center; border: 2px solid var(--bg); }
+.k-dot { position: absolute; top: 8px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
+.k-coin { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--grad-coin); color: var(--coin-ink); font-size: 12px; font-weight: 900; flex: none; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); }
+.k-coin-sm { width: 18px; height: 18px; font-size: 9px; }
+.k-coin-pill { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px; border-radius: 14px; background: var(--surface); border: 1.5px solid rgba(255, 184, 0, .45); color: var(--primary); font-family: var(--font-display); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.bump { animation: pill-bump .45s ease; }
+
+/* ---------- Демо-рядок (тонкий) ---------- */
+.k-demo {
+  display: flex; align-items: center; gap: 8px; width: calc(100% - 32px); margin: 10px 16px 2px; padding: 8px 12px;
+  border-radius: 12px; border: 1px dashed var(--border-strong); background: transparent; color: var(--text-muted);
+  font-family: var(--font); font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.k-demo b { color: var(--text); }
+.k-demo .k-demo-tag { font-size: 10px; font-weight: 900; letter-spacing: .08em; padding: 3px 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); flex: none; }
+.k-demo .k-demo-state { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-demo .k-demo-wait { color: var(--primary); font-weight: 700; }
+.k-demo .k-demo-ok { color: var(--success); font-weight: 700; }
+.k-demo svg { width: 16px; height: 16px; flex: none; }
+
+/* ---------- Нижнє меню (як у VPDK BONUS) ---------- */
+.k-tabbar {
+  position: fixed; z-index: 70; left: 50%; transform: translateX(-50%); bottom: 0;
+  width: 100%; max-width: var(--app-max); height: calc(var(--tabbar-h) + var(--safe-b));
+  padding: 8px 6px calc(8px + var(--safe-b)); display: flex; align-items: center; justify-content: space-around;
+  background: var(--bg); border-top: 1px solid var(--border);
+}
+.k-tab { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; background: none; cursor: pointer; color: var(--text-muted); font-family: var(--font); }
+.k-tab-ico { width: 46px; height: 42px; border-radius: 14px; display: grid; place-items: center; transition: background .2s ease, color .2s ease; }
+.k-tab-ico svg { width: 24px; height: 24px; }
+.k-tab-ico .k-emoji { font-size: 20px; line-height: 1; }
+.k-tab-lbl { display: none; font-size: 10px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.k-tab[aria-current="page"] { color: var(--primary); }
+.k-tab[aria-current="page"] .k-tab-ico { background: var(--primary-soft); }
+.k-tab[aria-current="page"] .k-tab-lbl { display: block; }
+.k-tab:active .k-tab-ico { transform: scale(.92); }
+.k-tab-badge { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 900; display: grid; place-items: center; border: 2px solid var(--bg); }
+
+/* ---------- Заголовки ---------- */
+.k-section { margin-top: 18px; }
+.k-section:first-child { margin-top: 8px; }
+.k-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 10px; }
+.k-section-head h2 { font-size: 17px; }
+.k-section-head .k-sub { font-size: 12.5px; color: var(--text-muted); }
+.k-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); }
+.k-page-title { font-family: var(--font-display); font-weight: 900; font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; margin: 2px 0 14px; }
+.k-title-xl { font-family: var(--font-display); font-size: 26px; font-weight: 900; line-height: 1.1; }
+.k-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 800; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--violet); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.k-link svg { width: 16px; height: 16px; }
+.k-link-muted { color: var(--text-muted); }
+
+/* ---------- Картки ---------- */
+.k-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px; min-width: 0; }
+.k-card + .k-card { margin-top: 12px; }
+.k-card-tight { padding: 12px 14px; }
+.k-card-soft { background: var(--surface-2); }
+.k-card-gold { border: 1.5px solid rgba(255, 184, 0, .5); }
+.k-card-violet { border: 1.5px solid rgba(139, 108, 255, .55); }
+.k-card-cyan { border: 1.5px solid rgba(0, 229, 255, .45); }
+.k-card-hero { background: var(--grad-hero); color: #121212; border: 0; overflow: hidden; }
+.k-card-hero .k-muted, .k-card-hero .muted { color: rgba(18, 18, 18, .7); }
+.k-card-space { background: var(--grad-space); color: #fff; border: 1px solid rgba(139, 108, 255, .35); overflow: hidden; }
+.k-card-space .muted, .k-card-space .k-muted { color: rgba(255, 255, 255, .7); }
+.k-card-press { cursor: pointer; transition: transform .12s ease; }
+.k-card-press:active { transform: scale(.985); }
+.k-bento { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.k-bento > .k-card { margin: 0; }
+.k-span-2 { grid-column: span 2; }
+.k-stat { display: flex; flex-direction: column; gap: 2px; }
+.k-stat-ico { width: 30px; height: 30px; display: grid; place-items: center; font-size: 18px; margin-bottom: 6px; color: var(--text-muted); }
+.k-stat-ico svg { width: 18px; height: 18px; }
+.k-stat-val { font-family: var(--font-display); font-weight: 900; font-size: 28px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.k-stat-val.gold { color: var(--primary); }
+.k-stat-lbl { font-size: 12.5px; color: var(--text-muted); }
+.k-muted { color: var(--text-muted); }
+.k-faint { color: var(--text-faint); }
+
+/* ---------- Плитки розділів (яскраві, з об'ємним краєм) ---------- */
+.k-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.k-tile {
+  --t: var(--lime); --t-edge: var(--lime-edge); --t-ink: #0b0b0d;
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 112px; padding: 16px;
+  border-radius: 22px; background: var(--t); color: var(--t-ink); box-shadow: 0 5px 0 var(--t-edge); cursor: pointer; text-align: left;
+  border: 0; font-family: var(--font); transition: transform .08s ease, box-shadow .08s ease; overflow: hidden;
+}
+.k-tile:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--t-edge); }
+.k-tile-ico { position: absolute; top: 14px; left: 16px; width: 30px; height: 30px; display: grid; place-items: center; }
+.k-tile-ico svg { width: 26px; height: 26px; }
+.k-tile-title { font-family: var(--font-display); font-weight: 900; font-size: 19px; text-transform: uppercase; letter-spacing: -0.01em; line-height: 1.05; }
+.k-tile-sub { font-size: 12.5px; font-weight: 700; opacity: .8; }
+.k-tile-go { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); }
+.k-tile-go svg { width: 22px; height: 22px; }
+.k-tile-wide { grid-column: span 2; min-height: 96px; padding-left: 92px; justify-content: center; }
+.k-tile-wide .k-tile-ico { top: 50%; left: 16px; transform: translateY(-50%); width: 58px; height: 58px; border-radius: 16px; background: rgba(0, 0, 0, .18); }
+.k-tile-wide .k-tile-ico svg { width: 30px; height: 30px; }
+.k-tile-lime { --t: var(--lime); --t-edge: var(--lime-edge); }
+.k-tile-cyan { --t: var(--cyan); --t-edge: var(--cyan-edge); }
+.k-tile-orange { --t: var(--orange); --t-edge: var(--orange-edge); background: var(--grad-orange); }
+.k-tile-violet { --t: var(--violet); --t-edge: var(--violet-edge); --t-ink: #fff; }
+.k-tile-pink { --t: var(--pink); --t-edge: var(--pink-edge); --t-ink: #fff; }
+.k-tile-gold { --t: var(--primary); --t-edge: #b38100; background: var(--grad-primary); }
+
+/* ---------- Кнопки (об'ємні) ---------- */
+.k-btn, body.k-app .btn {
+  --b: var(--surface-3); --b-ink: var(--text); --b-edge: #101013;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; border-radius: 16px; padding: 12px 18px; min-height: 48px;
+  font-family: var(--font); font-weight: 900; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+  background: var(--b); color: var(--b-ink); cursor: pointer; text-decoration: none; user-select: none;
+  box-shadow: 0 4px 0 var(--b-edge); transform: translateY(0); transition: transform .08s ease, box-shadow .08s ease;
+}
+.k-btn:active, body.k-app .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--b-edge); }
+.k-btn:disabled, body.k-app .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: 0 4px 0 var(--b-edge); }
+.k-btn svg, body.k-app .btn svg { width: 20px; height: 20px; }
+.k-btn-primary, body.k-app .btn-primary, .k-btn-coin, body.k-app .btn-coin { --b: var(--primary); --b-ink: #121212; --b-edge: #a77800; background: var(--grad-primary); }
+.k-btn-success, body.k-app .btn-success { --b: var(--lime); --b-ink: #0b0b0d; --b-edge: var(--lime-edge); }
+.k-btn-danger, body.k-app .btn-danger { --b: var(--danger-soft); --b-ink: var(--danger); --b-edge: rgba(255, 77, 94, .3); }
+.k-btn-soft, body.k-app .btn-soft { --b: var(--primary-soft); --b-ink: var(--primary); --b-edge: rgba(255, 184, 0, .25); }
+.k-btn-ghost, body.k-app .btn-ghost { --b: transparent; --b-edge: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.k-btn-ghost:active, body.k-app .btn-ghost:active { box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.k-btn-lg, body.k-app .btn-lg { min-height: 56px; font-size: 15px; border-radius: 18px; }
+.k-btn-sm, body.k-app .btn-sm { min-height: 44px; padding: 7px 12px; font-size: 12px; border-radius: 12px; box-shadow: 0 3px 0 var(--b-edge); }
+.k-btn-sm:active, body.k-app .btn-sm:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--b-edge); }
+.k-btn-ghost.k-btn-sm, body.k-app .btn-ghost.btn-sm, .k-btn-ghost.k-btn-sm:active, body.k-app .btn-ghost.btn-sm:active { box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.k-btn-block, body.k-app .btn-block { width: 100%; }
+body.k-app .btn-icon { width: 44px; min-height: 44px; height: 44px; padding: 0; }
+
+/* ---------- Чипи-фільтри (ВЕЛИКІ ЛІТЕРИ; активний — золотий) ---------- */
+.k-filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; }
+.k-filters::-webkit-scrollbar { display: none; }
+.k-filter { flex: none; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text-muted); font-family: var(--font); font-weight: 900; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.k-filter[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #121212; }
+.k-filter-cyan[aria-pressed="true"] { background: rgba(0, 229, 255, .12); border-color: var(--cyan); color: var(--cyan); }
+.k-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 8px; background: var(--surface-3); color: var(--text-muted); font-size: 11px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.k-chip svg { width: 13px; height: 13px; }
+.k-chip-primary, .k-chip-coin, .k-chip-warn { background: var(--primary-soft); color: var(--primary); }
+.k-chip-success { background: var(--success-soft); color: var(--success); }
+.k-chip-danger { background: var(--danger-soft); color: var(--danger); }
+.k-chip-info { background: var(--info-soft); color: var(--cyan); }
+.k-chip-glass { background: rgba(0, 0, 0, .25); color: inherit; }
+
+/* ---------- Прогрес (золото-помаранчевий, як рівень у VPDK BONUS) ---------- */
+.k-progress { position: relative; height: 12px; border-radius: 999px; background: #050506; overflow: hidden; border: 1px solid var(--border); }
+.k-progress > i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #ff6a00, #ffb800); transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+.k-progress-coin > i { background: var(--grad-primary); }
+.k-progress-success > i { background: var(--grad-success); }
+.k-progress-sm { height: 8px; }
+.k-card-hero .k-progress { background: rgba(0, 0, 0, .25); border: 0; }
+.k-card-hero .k-progress > i { background: #121212; }
+.k-card-space .k-progress > i { background: linear-gradient(90deg, #ff6a00, #ffb800); }
+
+/* ---------- Списки ---------- */
+.k-list { display: flex; flex-direction: column; }
+.k-row { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--border); min-width: 0; }
+.k-row:last-child { border-bottom: 0; }
+.k-row-main { flex: 1; min-width: 0; }
+.k-row-title { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-row-sub { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-row.is-me { background: var(--primary-soft); border-radius: 14px; padding-left: 10px; padding-right: 10px; border-bottom-color: transparent; }
+.k-ava { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; background: var(--surface-3); flex: none; }
+.k-ava-sm { width: 32px; height: 32px; border-radius: 10px; font-size: 17px; }
+.k-ava-lg { width: 84px; height: 84px; border-radius: 26px; font-size: 46px; }
+/* Аватар у «рамці» (як рамки аватарок у VPDK BONUS) */
+.k-frame { position: relative; display: grid; place-items: center; border-radius: 50%; padding: 3px; background: conic-gradient(from 210deg, #8b6cff, #00e5ff, #ffb800, #ff4fa3, #8b6cff); flex: none; }
+.k-frame > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: #121216; }
+.k-frame-lvl { font-style: normal; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); padding: 2px 7px; border-radius: 8px; background: var(--primary); color: #121212; font-size: 10px; font-weight: 900; white-space: nowrap; border: 2px solid var(--surface); }
+
+/* ---------- Сегменти ---------- */
+.k-seg { display: flex; gap: 6px; padding: 4px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+.k-seg button { flex: 1; min-height: 44px; border: 0; background: none; border-radius: 12px; font-family: var(--font); font-weight: 900; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); cursor: pointer; white-space: nowrap; padding: 0 8px; }
+.k-seg button[aria-pressed="true"] { background: var(--primary); color: #121212; }
+
+/* ---------- Каруселька ---------- */
+.k-hscroll { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 2px 16px 8px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.k-hscroll::-webkit-scrollbar { display: none; }
+.k-hscroll > * { scroll-snap-align: start; flex: none; }
+
+/* ---------- Кільце ---------- */
+.k-ring { position: relative; display: inline-grid; place-items: center; flex: none; }
+.k-ring svg { transform: rotate(-90deg); display: block; }
+.k-ring circle { transition: stroke-dashoffset 1s cubic-bezier(.2, .8, .2, 1); }
+.k-ring-label { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1.05; }
+.k-ring-val { font-family: var(--font-display); font-weight: 900; }
+.k-ring-sub { font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+
+/* ---------- Порожній стан ---------- */
+.k-empty { text-align: center; padding: 26px 12px; color: var(--text-muted); font-size: 14px; }
+.k-empty-ico { font-size: 40px; margin-bottom: 6px; }
+
+/* ---------- Шторки (VPDK.modal знизу) ---------- */
+body.k-app .modal-overlay { place-items: end center; padding: 0; }
+body.k-app .modal {
+  width: min(100%, var(--app-max)); max-height: calc(100dvh - 24px - var(--safe-t)); overflow: auto; overscroll-behavior: contain;
+  background: var(--surface); border-radius: 26px 26px 0 0; border: 1px solid var(--border-strong); border-bottom: 0;
+  padding-bottom: var(--safe-b); transform: translateY(100%); transition: transform .32s cubic-bezier(.2, .9, .25, 1);
+}
+body.k-app .modal-overlay.show .modal { transform: none; }
+body.k-app .modal::before { content: ''; display: block; width: 42px; height: 5px; border-radius: 3px; background: var(--border-strong); margin: 9px auto 0; }
+body.k-app .modal-head { padding: 10px 18px 0; }
+body.k-app .modal-head h3 { font-size: 18px; font-weight: 900; }
+body.k-app .modal-x { width: 36px; height: 36px; border-radius: 12px; background: var(--surface-3); color: var(--text-muted); }
+body.k-app .modal-actions { padding: 8px 18px 18px; }
+body.k-app .modal-actions .btn { flex: 1 1 140px; }
+
+/* ---------- Тости ---------- */
+body.k-app .toast-wrap { bottom: calc(var(--tabbar-h) + 18px + var(--safe-b)); }
+body.k-app:has(.modal-overlay) .toast-wrap { bottom: auto; top: calc(12px + var(--safe-t)); flex-direction: column-reverse; }
+body.k-app .toast { border-radius: 14px; font-weight: 800; background: #f4f4f6; color: #121212; box-shadow: var(--shadow-lg); }
+body.k-app .toast-success { background: var(--lime); color: #0b0b0d; }
+body.k-app .toast-danger { background: var(--danger); color: #fff; }
+body.k-app .toast-coin { background: var(--primary); color: #121212; }
+
+/* ---------- Сумісність зі старими класами ---------- */
+body.k-app .card { border-radius: var(--r-lg); background: var(--surface); }
+body.k-app .layout-side { grid-template-columns: minmax(0, 1fr); }
+body.k-app .progress { background: #050506; }
+body.k-app .tab[aria-selected="true"] { background: var(--primary); color: #121212; }
+
+/* ---------- Ефекти ---------- */
+.k-burst { position: fixed; inset: 0; pointer-events: none; z-index: 1150; background: radial-gradient(circle at 50% 45%, rgba(255, 184, 0, .3), transparent 55%); animation: k-burst .9s ease forwards; }
+@keyframes k-burst { from { opacity: 1; } to { opacity: 0; } }
+.k-fly-coin { position: fixed; z-index: 1300; width: 24px; height: 24px; border-radius: 50%; background: var(--grad-coin); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); pointer-events: none; transition: transform .7s cubic-bezier(.5, -0.3, .4, 1), opacity .7s ease; }
+@media (prefers-reduced-motion: reduce) { .k-view { animation: none; } }
+
+/* ---------- Аватарки-портрети в рамках (Colony.art.framed) ---------- */
+.k-av { position: relative; display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; flex: none;
+  --f1: #9aa3b5; --f2: #e9edf5; --f3: #5c6475; --gem: #cfe3ff;
+  background: conic-gradient(from 200deg, var(--f1), var(--f2), var(--f3), var(--f2), var(--f1), var(--f2), var(--f3), var(--f1));
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55), 0 0 calc(var(--s) * .18) color-mix(in srgb, var(--f1) 45%, transparent);
+}
+.k-av-img { display: block; border-radius: 50%; overflow: hidden; box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .6); background: #121216; }
+.k-av-img svg { display: block; width: 100%; height: 100%; }
+.k-av-gold { --f1: #b8860b; --f2: #ffe08a; --f3: #8a5a00; --gem: #ffd24d; }
+.k-av-violet { --f1: #6a4dff; --f2: #d7c9ff; --f3: #3a248f; --gem: #b79bff; }
+.k-av-emerald { --f1: #0f9d58; --f2: #a8ffd0; --f3: #0a5c35; --gem: #4dffa6; }
+.k-av-steel { --f1: #7d8597; --f2: #e9edf5; --f3: #4a5160; --gem: #9fd3ff; }
+.k-av-gem { position: absolute; width: calc(var(--s) * .13); height: calc(var(--s) * .13); min-width: 5px; min-height: 5px; background: linear-gradient(135deg, #fff, var(--gem) 45%, color-mix(in srgb, var(--gem) 50%, #000)); transform: rotate(45deg); border-radius: 2px; box-shadow: 0 0 6px var(--gem); }
+.k-av-gem-t { top: calc(var(--s) * -.03); left: calc(50% - var(--s) * .065); }
+.k-av-gem-b { bottom: calc(var(--s) * -.03); left: calc(50% - var(--s) * .065); }
+.k-av-gem-l { left: calc(var(--s) * -.03); top: calc(50% - var(--s) * .065); }
+.k-av-gem-r { right: calc(var(--s) * -.03); top: calc(50% - var(--s) * .065); }
+.k-av-lvl { position: absolute; bottom: calc(var(--s) * -.12); left: 50%; transform: translateX(-50%); padding: 2px 7px; border-radius: 8px; background: var(--primary); color: #121212; font-size: 10px; font-weight: 900; font-style: normal; white-space: nowrap; border: 2px solid var(--surface); z-index: 1; }
+
+/* ---------- Плитки: іконка в потоці, заголовок вміщується на будь-якій ширині ---------- */
+.k-tile:not(.k-tile-wide) { justify-content: flex-start; min-height: 0; padding: 14px 14px 16px; }
+.k-tile:not(.k-tile-wide) .k-tile-ico { position: static; width: 34px; height: 34px; margin-bottom: 14px; }
+.k-tile-title { font-size: clamp(13px, 3.55vw, 18px); white-space: nowrap; }
+.k-tile-wide .k-tile-title { font-size: clamp(16px, 5vw, 20px); }
+.k-tile-sub { line-height: 1.25; }
+.k-tile-wide { padding-right: 44px; }
+@media (max-width: 360px) { .k-tile:not(.k-tile-wide) { padding: 12px 11px 14px; } .k-tile:not(.k-tile-wide) .k-tile-title { font-size: 12.5px; } }
+@media (max-width: 360px) { .k-logo { font-size: 15px; } .k-header .k-icon-btn { width: 40px; height: 40px; border-radius: 12px; } .k-header { padding-left: 12px; padding-right: 12px; } }

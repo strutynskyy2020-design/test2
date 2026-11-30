@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Battle Pass</title>
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="app">
+    <div class="bp-grid">
+
+      <!-- Шапка сезону -->
+      <section class="card hero" id="hero" aria-label="Сезон">
+        <div class="hero-art">
+          <div class="hero-flakes" aria-hidden="true"><i>❄</i><i>✦</i><i>❄</i><i>❄</i><i>✦</i><i>❄</i><i>❄</i></div>
+          <div class="hero-emoji" aria-hidden="true">🏔️</div>
+          <div class="hero-chips">
+            <span class="hero-chip">🎟️ Сезон · Листопад 2026</span>
+            <span class="hero-chip">⏳ До кінця сезону <b class="num" data-cd="season">—</b></span>
+          </div>
+          <div>
+            <h1 class="hero-title">Зимовий старт</h1>
+            <p class="hero-sub">30 рівнів нагород за видачі та місії. Що якісніше працюєте, то швидше зростає рівень.</p>
+          </div>
+          <div id="hero-profile"></div>
+          <div class="hero-level" id="hero-level"></div>
+        </div>
+        <div class="hero-side" id="hero-prem"></div>
+      </section>
+
+      <!-- Трек сезону -->
+      <section class="card track-card" id="track-card">
+        <div class="card-title track-head">
+          <div>
+            <h3>🛤️ Трек сезону</h3>
+            <p class="small muted">100 XP на рівень · віхи на 10, 20 і 30 рівнях</p>
+          </div>
+          <div class="track-actions" id="track-actions"></div>
+        </div>
+        <div class="track" id="track" tabindex="0" aria-label="Трек нагород, прокручується горизонтально"></div>
+        <div class="track-foot" id="track-foot"></div>
+      </section>
+
+      <!-- Місії -->
+      <section class="card" id="missions-card">
+        <div class="card-title">
+          <h3>🎯 Місії</h3>
+          <span class="badge badge-xp">XP для пропуску</span>
+        </div>
+        <div class="tabs" id="mission-tabs" role="tablist" aria-label="Тип місій"></div>
+        <div class="mission-timer small muted" id="mission-timer"></div>
+        <div class="mission-list" id="mission-list"></div>
+      </section>
+
+      <!-- Друзі в сезоні -->
+      <section class="card" id="friends-card">
+        <div class="card-title">
+          <h3>👥 Друзі в сезоні</h3>
+          <span class="small muted">👑 — преміум-пропуск</span>
+        </div>
+        <div class="list" id="friends-list"></div>
+      </section>
+
+      <!-- Інвентар -->
+      <section class="card" id="inv-card">
+        <div class="card-title">
+          <h3>🎒 Інвентар</h3>
+          <span class="small muted" id="inv-sub"></span>
+        </div>
+        <div class="tabs" id="inv-tabs" role="tablist" aria-label="Розділи інвентаря"></div>
+        <div class="inv-body" id="inv-body"></div>
+      </section>
+
+      <!-- Бічна колонка: видачі -->
+      <aside class="bp-side" aria-label="Видачі">
+        <div class="side-sticky">
+          <section class="card issue-card" id="issue-card">
+            <div class="card-title">
+              <h3>📦 Видачі</h3>
+              <span class="badge badge-xp" id="xp-rate"></span>
+            </div>
+            <div id="issue"></div>
+            <div id="boost-slot"></div>
+            <div class="xp-legend tiny" id="xp-legend"></div>
+          </section>
+          <section class="card" id="today-card">
+            <div class="card-title">
+              <h3>📊 Сьогодні</h3>
+              <span class="tiny muted">якість = швидший рівень</span>
+            </div>
+            <div id="today-body"></div>
+          </section>
+        </div>
+      </aside>
+
+    </div>
+  </main>
+
+  <script src="../shared/common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

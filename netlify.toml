@@ -1,40 +1,44 @@
+# Netlify: фронтенд VPDK BONUS («Колонія»).
+# Адресу бекенду збірка бере зі змінної середовища API_URL, а якщо її немає — з REACT_APP_BACKEND_URL
+# (вона вже задана для попередньої версії сайту) і записує в config.js.
 [build]
-  base = "frontend"
-  command = "npm run build"
-  publish = "build"
-  functions = "../netlify/functions"
+  command = "node tools/build-web.mjs"
+  publish = "dist"
 
 [build.environment]
   NODE_VERSION = "20"
-  GENERATE_SOURCEMAP = "false"
 
-# Local development: run the CRA/CRACO server behind Netlify Dev so both the
-# React application and /.netlify/functions/* are available from port 8888.
-[dev]
-  command = "npm --prefix frontend start"
-  targetPort = 3000
-  port = 8888
-  framework = "#custom"
-
+# Старі посилання (/admin, /profile…) відкривають гру, а не 404
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
-# Never let browsers or PWA installations keep an old service worker.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "SAMEORIGIN"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# Ці файли мають оновлюватися одразу після деплою
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+
 [[headers]]
   for = "/service-worker.js"
   [headers.values]
     Cache-Control = "no-cache, no-store, must-revalidate"
 
-# The HTML shell must be revalidated so each deployment points to the latest hashed assets.
+[[headers]]
+  for = "/config.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
 [[headers]]
   for = "/index.html"
   [headers.values]
-    Cache-Control = "no-cache, no-store, must-revalidate"
-
-# Dynamic Netlify Function responses must never be stored by browsers or intermediaries.
-[[headers]]
-  for = "/.netlify/functions/*"
-  [headers.values]
-    Cache-Control = "no-store, no-cache, must-revalidate"
+    Cache-Control = "no-cache"

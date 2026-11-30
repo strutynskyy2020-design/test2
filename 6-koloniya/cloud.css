@@ -1,0 +1,126 @@
+/* ==========================================================
+   Онлайн-режим (cloud.js): екран входу / реєстрації, акаунт у профілі, «Адмін → Акаунти».
+   Стиль VPDK BONUS: темний фон, золото, Unbounded. Префікс: cl-
+   ========================================================== */
+
+/* Поки не увійшли — гру не показуємо */
+.cl-locked .k-shell, .cl-locked .k-demo { visibility: hidden; }
+
+.cl-auth {
+  position: fixed; inset: 0; z-index: 1000; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  display: flex; justify-content: center;
+  padding: calc(var(--safe-t, 0px) + 28px) 16px calc(var(--safe-b, 0px) + 28px);
+  background:
+    radial-gradient(90% 55% at 50% -5%, rgba(255, 184, 0, .22), transparent 70%),
+    radial-gradient(70% 40% at 100% 100%, rgba(139, 108, 255, .14), transparent 70%),
+    var(--bg);
+  color: var(--text); font-family: var(--font);
+  transition: opacity .3s ease;
+}
+.cl-auth.is-out { opacity: 0; pointer-events: none; }
+.cl-card { width: 100%; max-width: 400px; margin: auto 0; }
+
+.cl-hero { display: grid; place-items: center; height: 132px; margin-bottom: 6px; }
+.cl-hero img { max-height: 132px; max-width: 70%; object-fit: contain; filter: drop-shadow(0 18px 30px rgba(255, 140, 0, .28)); animation: cl-float 4.5s ease-in-out infinite; }
+@keyframes cl-float { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
+
+.cl-logo { text-align: center; font-family: var(--font-display); font-weight: 900; font-size: 34px; letter-spacing: -0.02em; line-height: 1; }
+.cl-logo b { color: var(--primary); }
+.cl-logo small { font-size: 13px; color: var(--text-faint); margin-left: 6px; letter-spacing: 0; vertical-align: top; }
+.cl-tag { margin: 10px auto 22px; max-width: 300px; text-align: center; color: var(--text-muted); font-size: 14px; line-height: 1.4; }
+
+.cl-body { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-xl, 28px); padding: 18px; box-shadow: 0 30px 60px rgba(0, 0, 0, .45); }
+
+.cl-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px; background: #050506; border: 1px solid var(--border); }
+.cl-tabs button {
+  height: 42px; border: 0; border-radius: 12px; background: none; color: var(--text-muted); cursor: pointer;
+  font: inherit; font-weight: 900; font-size: 13px; letter-spacing: .05em; text-transform: uppercase;
+}
+.cl-tabs button[aria-selected="true"] { background: var(--grad-primary); color: #121212; }
+.cl-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.cl-note { margin: 14px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); color: var(--primary-ink); font-size: 14px; }
+.cl-form { margin-top: 4px; }
+.cl-form-modal { margin-top: -6px; }
+.cl-field { display: block; margin-top: 14px; }
+.cl-field > span:first-child { display: block; margin: 0 0 6px 2px; color: var(--text-muted); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.cl-input {
+  width: 100%; height: 50px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--border-strong); background: #050506; color: var(--text);
+  font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none;
+}
+.cl-input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.cl-input::placeholder { color: var(--text-faint); }
+.cl-input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.cl-pass { position: relative; display: block; }
+.cl-pass .cl-input { padding-right: 52px; }
+.cl-eye {
+  position: absolute; right: 5px; top: 5px; width: 40px; height: 40px; border: 0; border-radius: 10px; cursor: pointer;
+  display: grid; place-items: center; background: none; color: var(--text-muted);
+}
+.cl-eye:hover, .cl-eye[aria-pressed="true"] { color: var(--primary); }
+.cl-eye:focus-visible { outline: 2px solid var(--primary); }
+.cl-err { min-height: 20px; margin: 12px 2px 8px; color: var(--danger); font-size: 14px; font-weight: 600; line-height: 1.35; }
+.cl-err:empty { min-height: 6px; margin: 6px 0; }
+.cl-hint { margin: 14px 4px 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; text-align: center; }
+.cl-hint-left { text-align: left; margin: 0 0 12px; }
+.cl-wake { margin: 12px 4px 0; color: var(--primary-ink); font-size: 13px; text-align: center; line-height: 1.4; }
+.cl-wake::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--primary); animation: cl-pulse 1s ease-in-out infinite; vertical-align: 1px; }
+@keyframes cl-pulse { 50% { opacity: .25; } }
+
+.cl-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 4px; text-align: center; }
+.cl-state b { font-family: var(--font-display); font-size: 17px; font-weight: 800; line-height: 1.25; }
+.cl-state p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.45; }
+.cl-state .k-btn { margin-top: 6px; }
+.cl-state-left { align-items: flex-start; text-align: left; padding: 4px 2px 0; }
+.cl-big { font-size: 40px; line-height: 1; }
+.cl-spin { width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--primary-soft); border-top-color: var(--primary); animation: cl-spin .8s linear infinite; }
+@keyframes cl-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Профіль: акаунт ---------- */
+.cl-acc { margin: 16px 0 4px; padding: 14px; border-radius: var(--r-lg, 22px); background: #050506; border: 1px solid var(--border-strong); }
+.cl-acc-top { display: flex; align-items: center; gap: 12px; }
+.cl-acc-ico { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
+.cl-acc-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.cl-acc-main b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-acc-main small { color: var(--text-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-sync { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--text-muted); font-size: 13px; }
+.cl-sync i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); }
+.cl-sync i.is-wait { background: var(--primary); box-shadow: 0 0 8px var(--primary); animation: cl-pulse 1s ease-in-out infinite; }
+.cl-sync i.is-off { background: var(--danger); box-shadow: none; }
+.cl-acc-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.cl-acc-btns .k-btn { min-height: 44px; padding: 10px 12px; font-size: 13px; }
+.cl-badge {
+  flex: none; padding: 3px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary);
+  font-size: 10px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+}
+.cl-badge.is-off { background: var(--danger-soft); color: var(--danger); }
+.cl-badge.is-wait { background: var(--info-soft); color: var(--info); }
+.cl-badge.is-new { background: var(--success-soft); color: var(--success); }
+.cl-pend-n { color: var(--success); font-weight: 800; }
+
+/* ---------- Адмін: акаунти ---------- */
+.cl-accs { display: flex; flex-direction: column; gap: 8px; }
+.cl-urow {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 10px 10px 12px; border-radius: 16px; cursor: pointer; text-align: left;
+  background: #050506; border: 1px solid var(--border); color: var(--text); font: inherit;
+}
+.cl-urow:hover { border-color: var(--border-strong); }
+.cl-urow.is-off { opacity: .6; }
+.cl-urow > svg { flex: none; color: var(--text-faint); }
+.cl-uava { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--surface-2, #1e1e24); color: var(--primary); font-family: var(--font-display); font-weight: 800; }
+.cl-umain { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.cl-umain b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-umain b em { font-style: normal; color: var(--text-muted); font-weight: 600; }
+.cl-umain small { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-utags { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.cl-uinfo { display: grid; gap: 8px; margin-bottom: 16px; }
+.cl-uinfo div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: #050506; font-size: 14px; }
+.cl-uinfo span { color: var(--text-muted); }
+.cl-uinfo b { text-align: right; overflow-wrap: anywhere; }
+.cl-uact { display: grid; gap: 10px; }
+.cl-temp { display: flex; align-items: center; gap: 10px; margin: 14px 0; padding: 12px 12px 12px 16px; border-radius: 16px; border: 1.5px dashed var(--primary); background: var(--primary-soft); }
+.cl-temp code { flex: 1; font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; font-size: 20px; font-weight: 700; letter-spacing: .06em; color: var(--primary-ink); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-hero img, .cl-wake::before, .cl-sync i.is-wait { animation: none; }
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Власне місто</title>
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="app">
+    <div class="layout-side">
+      <!-- Місто -->
+      <section class="card city-card" id="city" data-time="day" aria-label="Ваше місто">
+        <header class="sky" id="sky"></header>
+        <div class="city-body">
+          <div class="city-stats" id="city-stats"></div>
+          <div class="lvl-line">
+            <div class="row small">
+              <span id="lvl-label">До рівня 2</span>
+              <span class="spacer"></span>
+              <b class="num" id="lvl-num"></b>
+            </div>
+            <div class="progress progress-lg"><span id="lvl-bar"></span></div>
+          </div>
+          <div class="island" id="island"></div>
+          <p class="map-hint tiny faint">Натисніть «+», щоб збудувати. Натисніть на будівлю, щоб покращити її або активувати бонус.</p>
+        </div>
+      </section>
+
+      <!-- Видачі та ціль -->
+      <aside class="side stack">
+        <section class="card issue-card">
+          <div class="card-title">
+            <h3>📦 Видачі</h3>
+            <span class="badge badge-success">якість = ресурси</span>
+          </div>
+          <div id="issue"></div>
+          <div class="streak" id="streak"></div>
+          <ul class="rules" id="rules"></ul>
+          <div class="feed-h tiny faint">Останні видачі</div>
+          <div class="feed" id="feed"></div>
+        </section>
+        <section class="card goal-card" id="goal"></section>
+      </aside>
+    </div>
+
+    <section class="section">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Розділи"></div>
+      <div class="tab-body" id="tab-body"></div>
+    </section>
+  </main>
+
+  <script src="../shared/common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

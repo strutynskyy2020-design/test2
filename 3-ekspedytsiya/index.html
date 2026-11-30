@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Командна експедиція</title>
+  <link rel="stylesheet" href="../shared/common.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="app">
+    <div class="ex-top">
+
+      <!-- Карта маршруту -->
+      <section class="card ex-map-card" aria-labelledby="mapTitle">
+        <div class="ex-map-head">
+          <div class="ex-map-titles">
+            <div class="ex-eyebrow" id="seasonInfo"></div>
+            <h2 id="mapTitle">Маршрут до Сатурна</h2>
+          </div>
+          <div class="ex-kpi" id="mapKpi"></div>
+        </div>
+        <div class="ex-track" id="mapTrack"></div>
+        <div class="ex-next" id="mapNext"></div>
+        <div class="ex-map" id="map">
+          <div class="ex-map-svg" id="mapSvg"></div>
+          <div class="ex-banner" id="banner" role="status" hidden></div>
+        </div>
+        <div class="ex-legend" id="legend"></div>
+      </section>
+
+      <!-- Бокова колонка -->
+      <aside class="ex-side">
+        <section class="card ex-issue-card" aria-labelledby="issueTitle">
+          <div class="card-title">
+            <h3 id="issueTitle">📦 Мої видачі</h3>
+            <span id="turboChip"></span>
+          </div>
+          <div id="issue"></div>
+          <div class="ex-rules">
+            <span class="ex-rules-label">Паливо за видачу:</span>
+            <span class="ex-rule">✅ 1 ⛽</span>
+            <span class="ex-rule">⭐ 5★ — 2 ⛽</span>
+            <span class="ex-rule ex-rule-err">⚠️ помилка — 0 ⛽</span>
+          </div>
+          <div class="ex-today small muted" id="todayLine"></div>
+        </section>
+
+        <section class="card" aria-labelledby="raceTitle">
+          <div class="card-title">
+            <h3 id="raceTitle">🏁 Перегони команд</h3>
+            <span class="ex-live"><i></i>наживо</span>
+          </div>
+          <div class="list" id="race"></div>
+          <p class="small muted ex-race-gap" id="raceGap"></p>
+        </section>
+      </aside>
+
+      <!-- Нагороди команди -->
+      <section class="card ex-rewards-card" aria-labelledby="rewardsTitle">
+        <div class="card-title">
+          <h3 id="rewardsTitle">🎁 Нагороди команди</h3>
+          <span class="badge badge-success" id="rewardsBadge"></span>
+        </div>
+        <div class="ex-rewards" id="rewards"></div>
+      </section>
+
+      <!-- Стрічка подій -->
+      <section class="card ex-feed-card" aria-labelledby="feedTitle">
+        <div class="card-title">
+          <h3 id="feedTitle">📡 Стрічка подій</h3>
+        </div>
+        <div class="tabs" role="tablist" id="feedTabs">
+          <button class="tab" type="button" role="tab" data-f="all" aria-selected="true">Усі</button>
+          <button class="tab" type="button" role="tab" data-f="team" aria-selected="false">Наша команда</button>
+          <button class="tab" type="button" role="tab" data-f="rival" aria-selected="false">Суперники</button>
+        </div>
+        <div class="list ex-feed" id="feed" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <!-- Внесок -->
+    <div class="ex-row2 section">
+      <section class="card" aria-labelledby="contribTitle">
+        <div class="card-title">
+          <h3 id="contribTitle">👥 Внесок команди</h3>
+          <span class="badge badge-primary num" id="contribTotal"></span>
+        </div>
+        <div class="list" id="contrib"></div>
+        <div class="ex-bonus small" id="contribBonus"></div>
+        <p class="small ex-hint" id="contribHint"></p>
+      </section>
+
+      <section class="card" aria-labelledby="personalTitle">
+        <div class="card-title">
+          <h3 id="personalTitle">🧑‍🚀 Мій особистий внесок</h3>
+        </div>
+        <div id="personal"></div>
+      </section>
+    </div>
+
+    <!-- Допомога та бусти -->
+    <section class="section" aria-labelledby="helpTitle">
+      <div class="section-head">
+        <h2 id="helpTitle">🤝 Допомога колегам і бусти</h2>
+        <p class="muted small">Витрачайте особисті монети на спільний результат</p>
+      </div>
+      <div class="ex-help">
+        <div class="card ex-challenge" id="challenge"></div>
+        <div class="card ex-boost" id="boostTurbo"></div>
+        <div class="card ex-boost" id="boostThanks"></div>
+        <div class="card ex-boost" id="boostTank"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

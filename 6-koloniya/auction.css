@@ -1,0 +1,338 @@
+/* ==========================================================
+   VPDK BONUS 2.0 («Колонія») — «Аукціон». Префікс: au-
+   Вигляд — подієва вітрина мобільних ігор у стилі VPDK BONUS (темний фон, золото, Unbounded):
+   панель допуску з «поділками» змін, «Лот дня» з променями, картки-колекційки з рамкою рідкості
+   (g-card / g-r-* / g-shine з game.css), таймери-пілюлі, цінник із монетою, обʼємні кнопки g-play.
+   Токени та базові компоненти — у ui.css (лише темна тема), ігрові — у game.css.
+   ========================================================== */
+.kl-view-auction, .au-modal { --au-art: #0e0e11; --au-red: #ff8a96; --au-gold-line: rgba(255, 184, 0, .5); }
+
+.au-root { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
+/* мʼяке золоте сяйво за заголовком */
+.au-root::before { content: ''; position: absolute; z-index: -1; left: -16px; right: -16px; top: -10px; height: 260px; pointer-events: none;
+  background: radial-gradient(48% 44% at 80% 42%, rgba(255, 184, 0, .13), transparent 72%); }
+.au-emo { display: inline-grid; place-items: center; line-height: 1; flex: none; }
+
+/* ---------- Заголовок: «ОБМІН БАЛІВ» · «АУКЦІОН» · баланс ---------- */
+.au-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.au-head-txt { min-width: 0; }
+.au-title { margin: 4px 0 0; font-size: clamp(25px, 8vw, 32px); }
+.au-pill { flex: none; padding: 0 14px; border-width: 1.5px; white-space: nowrap; box-shadow: 0 0 16px rgba(255, 184, 0, .18); }
+.au-pill .k-coin { width: 20px; height: 20px; font-size: 9.5px; }
+
+/* ---------- Допуск: «поділки» 5 змін, прогрес, ліга ---------- */
+.au-access { display: flex; flex-direction: column; padding: 2px 14px; background: linear-gradient(180deg, #1a1a20, #131317); border-color: var(--border-strong); }
+.au-acc { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0; }
+.au-acc + .au-acc { border-top: 1px solid var(--border); }
+.au-acc-ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; }
+.au-acc-ico > svg { width: 22px; height: 22px; }
+.au-acc.is-ok .au-acc-ico { color: #062400; background: linear-gradient(180deg, #c8ff9c 0%, #57f03b 50%, #22b814 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 3px 0 #127a08; }
+.au-acc.is-no .au-acc-ico { color: var(--au-red); background: rgba(255, 77, 94, .12); border: 1.5px solid rgba(255, 77, 94, .45); }
+.au-acc .au-acc-ico.is-emb { background: none; border: 0; box-shadow: none; color: var(--primary); }
+.au-acc-ico.is-emb .g-emblem { margin: -5px; }
+.au-acc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.au-acc-main > b { font-size: 14px; font-weight: 800; line-height: 1.2; }
+.au-acc-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--text-muted); }
+.au-acc-val { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.au-acc-val b { font-family: var(--font-display); font-weight: 900; font-size: 16px; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.au-acc-val small { font-size: 9.5px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint); white-space: nowrap; }
+.au-acc.is-ok .au-acc-val b { color: var(--lime); }
+.au-acc.is-no .au-acc-val b { color: var(--au-red); }
+.au-acc.is-elite .au-acc-val b { color: var(--primary); }
+/* Поділки останніх змін: зелена — ≥ 100%, червона — нижче, порожня — ще не було */
+.au-pips { display: inline-flex; gap: 3px; flex: none; }
+.au-pip { display: block; width: 14px; height: 8px; border-radius: 3px; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.au-pip.is-ok { background: linear-gradient(180deg, #a6ff94, #2fd11c); box-shadow: 0 0 6px rgba(60, 255, 42, .4); }
+.au-pip.is-low { background: linear-gradient(180deg, #ff9aa4, #e8283b); box-shadow: none; }
+.au-acc-bar { display: block; height: 6px; border-radius: 999px; background: #050506; border: 1px solid var(--border); overflow: hidden; }
+.au-acc-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ff6a00, #ffb800); }
+
+/* ---------- Фільтри (липкі під шапкою) ---------- */
+.au-filters { position: sticky; top: var(--k-header-h, 69px); z-index: 30; background: var(--bg); padding-top: 6px; padding-bottom: 8px; margin-top: -6px; margin-bottom: -8px; }
+.au-filters .k-filter { min-height: 44px; display: inline-flex; align-items: center; }
+.au-fcount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 7px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10.5px; font-weight: 900; letter-spacing: 0; }
+
+/* ---------- «Мої ставки»: лічильники-чипи ---------- */
+.au-sum { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; text-align: left; font-family: var(--font); color: var(--text); cursor: pointer; transition: transform .12s ease;
+  background: linear-gradient(180deg, #1a1a20, #141418); border-color: var(--border-strong); }
+.au-sum:active { transform: scale(.985); }
+.au-sum.has-out { border-color: rgba(255, 77, 94, .5); }
+.au-sum[aria-current="true"] { cursor: default; transform: none; border-color: rgba(255, 184, 0, .5); }
+.au-sum-ico { position: relative; width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #1a1200;
+  background: linear-gradient(180deg, #ffe98a 0%, #ffc21a 48%, #ff9d00 100%); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .6), 0 3px 0 #a35a00; }
+.au-sum-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.au-sum-txt b { font-weight: 800; font-size: 15px; line-height: 1.25; }
+.au-sum-stats { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.au-st { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.au-st svg { width: 13px; height: 13px; flex: none; }
+.au-st.is-out { background: var(--danger-soft); color: var(--au-red); }
+.au-st.is-lead { background: var(--success-soft); color: var(--lime); }
+.au-st.is-won { background: var(--primary-soft); color: var(--primary); }
+.au-sum-go { color: var(--text-muted); display: grid; place-items: center; flex: none; }
+
+/* ---------- Таймер-пілюля, корона, стрічка «Хіт», замок ---------- */
+.au-timer.g-timer { height: 24px; padding: 0 8px 0 6px; gap: 4px; font-size: 10.5px; background: rgba(0, 0, 0, .55); min-width: 0; }
+.au-timer svg { width: 12px; height: 12px; flex: none; }
+.au-timer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.au-timer.is-hot { background: linear-gradient(180deg, #ff5f6f, #c8182b); border-color: rgba(255, 170, 178, .55); color: #fff; }
+.au-timer.is-hot svg { color: #fff; }
+.au-timer.is-urgent { animation: au-tick 1.4s ease-in-out infinite; }
+@keyframes au-tick { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 94, 0); } 50% { box-shadow: 0 0 0 3px rgba(255, 77, 94, .35); } }
+.au-timer.is-buy { background: rgba(255, 184, 0, .16); border-color: var(--au-gold-line); color: var(--primary-2); }
+.au-crown { width: 28px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 184, 0, .18); border: 1px solid var(--au-gold-line); color: var(--primary); }
+.au-crown svg { width: 14px; height: 14px; }
+.au-ribbon { position: absolute; z-index: 3; top: 12px; right: -30px; width: 104px; padding: 3px 0; transform: rotate(45deg); text-align: center; pointer-events: none;
+  font-family: var(--font-display); font-weight: 900; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+  background: linear-gradient(180deg, #ff6b78, #e8283b); box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+.au-lock { position: absolute; z-index: 2; left: 50%; top: 54%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 12px; white-space: nowrap;
+  background: rgba(8, 8, 10, .85); border: 1.5px solid rgba(255, 255, 255, .22); color: #fff; font-family: var(--font-display); font-size: 12px; font-weight: 900; box-shadow: 0 6px 16px rgba(0, 0, 0, .55); }
+.au-lock svg { width: 15px; height: 15px; color: var(--primary); flex: none; }
+
+/* ---------- Цінник ---------- */
+.au-tag { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 36px; padding: 0 15px 0 8px; border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 184, 0, .2), rgba(255, 184, 0, .06)); border: 1.5px solid rgba(255, 184, 0, .5); box-shadow: inset 0 1px 0 rgba(255, 240, 170, .22); }
+.au-tag::after { content: ''; position: absolute; right: 5px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1.5px rgba(255, 184, 0, .55); }
+.au-tag-val { display: inline-flex; align-items: center; gap: 6px; flex: none; font-family: var(--font-display); font-weight: 900; font-size: clamp(15px, 4.4vw, 17px); line-height: 1; color: var(--primary-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 0 rgba(0, 0, 0, .5); }
+.au-tag-val .k-coin, .au-sh-big .k-coin { flex: none; text-shadow: none; }
+.au-tag-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 210, 77, .7); }
+.au-tag-lg { align-self: stretch; height: 42px; padding-left: 10px; }
+.au-tag-lg .au-tag-val { font-size: clamp(18px, 5.4vw, 22px); }
+.au-tag-lg .k-coin { width: 22px; height: 22px; font-size: 10.5px; }
+
+/* ---------- Обʼємні кнопки дії (на основі g-play) ---------- */
+.au-cta.g-play, .au-hc-cta.g-play, .au-go-btn.g-play {
+  --edge: #a35a00; --hl: rgba(150, 70, 0, .45); --glow: rgba(255, 157, 0, .28); --d: 4px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .65), inset 0 -3px 0 var(--hl), 0 var(--d) 0 var(--edge), 0 calc(var(--d) + 4px) 14px var(--glow);
+}
+.au-cta.g-play:active, .au-hc-cta.g-play:active, .au-go-btn.g-play:active { transform: translateY(calc(var(--d) - 1px)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .65), inset 0 -3px 0 var(--hl), 0 1px 0 var(--edge), 0 2px 6px var(--glow); }
+.g-play.g-play-green.au-cta, .g-play.g-play-green.au-hc-cta, .g-play.g-play-green.au-go-btn { --edge: #127a08; --hl: rgba(0, 90, 0, .4); --glow: rgba(60, 255, 42, .25); }
+.g-play.au-cta-hot { color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, .35); background: linear-gradient(180deg, #ffa3ac 0%, #ff4d5e 48%, #d81f33 100%); --edge: #8f0f1e; --hl: rgba(120, 0, 10, .4); --glow: rgba(255, 77, 94, .32); }
+.g-play.au-cta-lock, .g-play.au-cta-done { color: var(--text-muted); text-shadow: none; background: linear-gradient(180deg, #383840, #24242a); --edge: #0c0c0f; --hl: rgba(0, 0, 0, .3); --glow: transparent; }
+.g-play.au-cta-lock svg { color: var(--primary); }
+.g-play.au-cta-done { color: var(--lime); }
+.au-cta.g-play { min-height: 44px; padding: 6px 8px; gap: 5px; border-radius: 13px; font-size: 12.5px; letter-spacing: .02em; }
+.au-cta.g-play::after { display: none; }
+.au-cta svg { width: 16px; height: 16px; flex: none; }
+
+/* ---------- «Лот дня» ---------- */
+.au-hc { display: flex; flex-direction: column; gap: 12px; padding: 14px; cursor: pointer; transition: transform .12s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 28px color-mix(in srgb, var(--rc) 30%, transparent), 0 10px 30px rgba(0, 0, 0, .45); }
+.au-hc:active { transform: scale(.99); }
+.au-hc-fx { position: absolute; top: 0; bottom: 0; left: 0; width: 62%; overflow: hidden; pointer-events: none;
+  background: radial-gradient(closest-side at 50% 60%, color-mix(in srgb, var(--rc) 45%, transparent), transparent); }
+.au-hc-fx .g-rays, .au-show-fx .g-rays { background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--rc2) 20%, transparent) 0deg 9deg, transparent 9deg 22.5deg); }
+.au-hc-head, .au-hc-main, .au-hc-cta { position: relative; z-index: 1; }
+.au-hc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.au-hc-eyebrow { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--font-display); font-weight: 900; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; color: var(--rc2); text-shadow: 0 0 12px var(--rc); }
+.au-hc-eyebrow svg { color: var(--rc); flex: none; }
+.au-hc-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.au-hc-pic { position: relative; flex: none; display: block; width: clamp(104px, 33vw, 150px); aspect-ratio: 1; animation: au-float 3.4s ease-in-out infinite; }
+.au-hc-pic > svg, .au-hc-pic > .g-img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .55)); }
+@keyframes au-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.au-hc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.au-hc-name { margin: 0; max-width: 100%; font-size: clamp(16px, 4.8vw, 20px); line-height: 1.15; text-transform: uppercase; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, .5); overflow-wrap: break-word; }
+.au-hc-lead { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; min-height: 30px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.au-hc-who { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-hc-who b { color: var(--lime); font-weight: 800; }
+.au-hc-who b.is-out { color: var(--au-red); }
+.au-hc-who.is-none { color: var(--text-faint); white-space: normal; }
+.au-hc-cta.g-play { min-height: 58px; --d: 5px; font-size: clamp(15px, 4.6vw, 18px); }
+.au-hc.is-locked { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); border-color: color-mix(in srgb, var(--rc) 40%, #2a2a30); }
+.au-hc.is-locked .au-hc-pic > svg, .au-hc.is-locked .au-hc-pic > .g-img { filter: grayscale(.7) brightness(.6); }
+
+/* ---------- Сітка карток: однакова висота в ряду ---------- */
+.au-sec { margin: 4px 2px -4px; }
+.au-sec h2 { font-size: 16px; text-transform: uppercase; letter-spacing: .02em; }
+.au-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
+.au-card { display: flex; flex-direction: column; min-width: 0; cursor: pointer; border-radius: 20px; transition: transform .12s ease; }
+.au-card:active { transform: scale(.985); }
+.au-card.is-lead { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 0 2px rgba(60, 255, 42, .45), 0 0 16px rgba(60, 255, 42, .2); }
+.au-card.is-out { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 0 2px rgba(255, 77, 94, .6), 0 0 18px rgba(255, 77, 94, .28); }
+.au-card.is-locked, .au-card.is-done { border-color: color-mix(in srgb, var(--rc) 35%, #2a2a30); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
+/* голографічний відблиск на картках не синхронно */
+.au-grid > .au-card:nth-child(3n+2)::after { animation-delay: 1.2s; }
+.au-grid > .au-card:nth-child(3n)::after { animation-delay: 2.4s; }
+
+/* Вітрина: таймер і значки зверху, велика картинка, рідкість на межі */
+.au-art { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 8px 0;
+  background: radial-gradient(80% 75% at 50% 64%, color-mix(in srgb, var(--rc) 36%, transparent), transparent 72%), linear-gradient(180deg, rgba(0, 0, 0, .3), rgba(0, 0, 0, .05)); }
+.au-top { position: relative; z-index: 2; align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; height: 24px; }
+.au-pic { position: relative; z-index: 1; display: block; flex: none; width: clamp(88px, 27vw, 120px); aspect-ratio: 1; margin-bottom: -4px; transition: transform .2s ease; }
+.au-pic > svg, .au-pic > .g-img, .au-hero-pic > svg, .au-hero-pic > .g-img, .au-won-pic > svg, .au-won-pic > .g-img { display: block; width: 100%; height: 100%; }
+.au-pic > svg, .au-pic > .g-img { filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .55)); }
+.au-pic .au-emo, .au-hero-pic .au-emo, .au-won-pic .au-emo { width: 100%; height: 100%; }
+@media (hover: hover) { .au-card:hover .au-pic { transform: translateY(-3px) scale(1.04); } }
+.au-card.is-locked .au-pic > svg, .au-card.is-locked .au-pic > .g-img, .au-card.is-done .au-pic > svg, .au-card.is-done .au-pic > .g-img { filter: grayscale(.7) brightness(.6); }
+.au-rar.g-rarity { position: relative; z-index: 2; margin-bottom: -10px; padding: 3px 7px; font-size: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, .55); white-space: nowrap; }
+
+.au-body { flex: 1; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 16px 10px 10px; background: rgba(0, 0, 0, .24); border-top: 1px solid color-mix(in srgb, var(--rc) 35%, transparent); }
+/* Назва: місце на 2 рядки — картки в ряду вирівняні */
+.au-name {
+  margin: 0; font-size: 13px; font-weight: 800; line-height: 1.22; min-height: 2.44em; text-align: center; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.au-line { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 24px; font-size: 12.5px; font-weight: 700; color: var(--text-muted); }
+.au-line .k-av-img, .au-line .au-emo { flex: none; }
+.au-line-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-line-ico { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); color: var(--text-muted); }
+.au-line-ico svg { width: 13px; height: 13px; }
+.au-line.is-lead { color: var(--lime); }
+.au-line.is-lead .au-line-ico { background: var(--success-soft); color: var(--lime); }
+.au-line.is-out { color: var(--au-red); }
+.au-line.is-none { color: var(--text-faint); }
+.au-body .au-tag { margin-top: auto; }
+.au-card.is-locked .au-tag, .au-card.is-done .au-tag { filter: saturate(.3); opacity: .75; }
+
+/* Щойно поставили: картка «підстрибує», цінник спалахує */
+.au-card.is-bumped, .au-hc.is-bumped { animation: au-pop .6s cubic-bezier(.2, 1.6, .4, 1); }
+.is-bumped .au-tag { animation: au-tag-flash 1.1s ease; }
+@keyframes au-pop { 0% { transform: scale(.94); } 55% { transform: scale(1.03); } 100% { transform: none; } }
+@keyframes au-tag-flash { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 240, 170, .22); } 30% { box-shadow: 0 0 0 3px rgba(255, 210, 77, .6), 0 0 22px rgba(255, 184, 0, .6); } }
+
+/* Вузькі телефони: без підпису на цінику, трохи щільніше */
+@media (max-width: 374px) {
+  .au-card .au-tag { justify-content: center; padding: 0 12px 0 8px; }
+  .au-card .au-tag-lbl, .au-hc .au-tag-lbl { display: none; }
+  .au-body { padding-left: 8px; padding-right: 8px; }
+  .au-line { gap: 5px; font-size: 12px; }
+}
+/* Ширші екрани: короткі назви вміщаються в один рядок — не тримаємо порожній другий */
+@media (min-width: 440px) {
+  .au-name { min-height: 1.22em; }
+}
+
+/* ---------- Порожні стани, примітка ---------- */
+.au-empty .k-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; font-weight: 700; }
+.au-empty .k-empty-ico { color: var(--primary); display: grid; place-items: center; }
+.au-empty-btn { margin-top: 8px; }
+.au-note { margin: 2px 4px 0; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--text-faint); text-align: center; }
+
+/* ---------- Мої призи ---------- */
+.au-won { margin-top: 6px; }
+.au-won-row { align-items: center; }
+.au-won-pic { width: 52px; height: 52px; flex: none; padding: 2px; border-radius: 14px; border: 1.5px solid color-mix(in srgb, var(--rc, #888) 70%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--rc, #888) 30%, transparent), var(--au-art)); }
+.au-won-row .k-row-title { font-size: 14px; }
+.au-won-st { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 5px; min-width: 0; }
+.au-won-price { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-display); font-weight: 900; font-size: 13px; color: var(--primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Картинка на екрані нагороди (game.js reveal) */
+.au-rv-art { display: block; width: 170px; height: 170px; }
+.au-rv-art > svg, .au-rv-art > .g-img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 12px 20px rgba(0, 0, 0, .6)); }
+
+/* ==========================================================
+   Шторка «Деталі»
+   ========================================================== */
+body.k-app .au-modal .modal-x { width: 44px; height: 44px; flex: none; }
+.au-sh { display: flex; flex-direction: column; gap: 12px; }
+/* Вітрина: картинка на променях + рідкість + опис + чип доступу */
+.au-show { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 14px 8px 6px; }
+.au-show-fx { position: absolute; top: 0; bottom: 0; left: 0; width: 150px; overflow: hidden; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--rc) 42%, transparent), transparent); }
+.au-hero-pic { position: relative; z-index: 1; flex: none; display: block; width: clamp(96px, 30vw, 124px); aspect-ratio: 1; }
+.au-hero-pic > svg, .au-hero-pic > .g-img { filter: drop-shadow(0 8px 12px rgba(0, 0, 0, .55)); }
+.au-hero-txt { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.au-hero-desc { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; color: rgba(255, 255, 255, .78); }
+.au-hero-txt .k-chip { max-width: 100%; }
+.au-hero-txt .k-chip svg { width: 13px; height: 13px; }
+
+.au-sh-price { text-align: center; padding: 14px 16px 16px; background: radial-gradient(70% 90% at 50% 45%, rgba(255, 184, 0, .12), transparent 70%), var(--surface); }
+.au-sh-big { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 8px; font-family: var(--font-display); font-weight: 900; font-size: 40px; line-height: 1.05; color: var(--primary); font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 3px 0 rgba(0, 0, 0, .5), 0 0 22px rgba(255, 184, 0, .3); }
+.au-sh-big b { display: inline-block; }
+.au-sh-big .k-coin { width: 34px; height: 34px; font-size: 15px; }
+.au-sh-lead { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; font-size: 13.5px; font-weight: 700; color: var(--text-muted); }
+.au-sh-lead b { color: var(--text); }
+.au-sh-lead > span:not(.g-emblem):not(.k-av) { min-width: 0; }
+.au-sh-price.au-flash { animation: au-flash .9s ease; }
+@keyframes au-flash { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 0 3px rgba(255, 77, 94, .55), 0 0 24px rgba(255, 77, 94, .35); } }
+
+/* Факти: рядки «назва — значення» */
+.au-facts { display: flex; flex-direction: column; padding: 2px 14px; border-radius: 16px; background: var(--surface-2); }
+.au-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 42px; }
+.au-fact + .au-fact { border-top: 1px solid var(--border); }
+.au-fact span { flex: none; font-size: 10.5px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint); }
+.au-fact b { min-width: 0; font-size: 14px; font-weight: 800; text-align: right; }
+
+.au-state { padding: 11px 12px; border-radius: 16px; font-size: 13.5px; font-weight: 700; line-height: 1.4; background: var(--surface-2); color: var(--text-muted); }
+.au-state.is-lead { background: var(--success-soft); color: var(--lime); }
+.au-state.is-out { background: var(--danger-soft); color: var(--au-red); }
+.au-state.is-lock { padding: 12px; color: var(--text); background: linear-gradient(180deg, rgba(255, 77, 94, .1), rgba(255, 77, 94, .03)); border: 1.5px solid rgba(255, 77, 94, .35); }
+.au-state.is-lock.is-elite { background: linear-gradient(180deg, rgba(255, 184, 0, .1), rgba(255, 184, 0, .03)); border-color: var(--au-gold-line); }
+.au-state[hidden] { display: none; }
+/* Замок у шторці: чому закрито + прогрес */
+.au-lockp { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.au-lockp-ico { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: rgba(255, 77, 94, .14); color: var(--au-red); }
+.au-lockp.is-elite .au-lockp-ico { background: none; color: var(--primary); }
+.au-lockp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.au-lockp-txt b { font-size: 14px; font-weight: 800; line-height: 1.3; }
+.au-lockp-txt small { font-size: 12.5px; font-weight: 600; line-height: 1.35; color: var(--text-muted); }
+
+.au-ctrl { display: flex; flex-direction: column; gap: 10px; }
+.au-ctrl[hidden] { display: none; }
+.au-ctrl-label, .au-bids-h { font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--text-faint); }
+.au-stepper { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.au-step { width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 16px; border: 0; background: linear-gradient(180deg, #34343c, #26262c); color: var(--text); cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 4px 0 #0c0c0f; transition: transform .08s ease, box-shadow .08s ease; }
+.au-step:active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 1px 0 #0c0c0f; }
+.au-step svg { width: 22px; height: 22px; }
+.au-input { flex: 1; min-width: 0; height: 52px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border-radius: 16px; background: var(--au-art); border: 1.5px solid var(--au-gold-line); cursor: text; box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5); }
+.au-input input { width: 100%; height: 100%; min-width: 0; max-width: 150px; padding: 0; border: 0; outline: 0; background: none; color: var(--primary); font-family: var(--font-display); font-weight: 900; font-size: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.au-input:focus-within { border-color: var(--primary); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5), 0 0 0 3px var(--primary-soft); }
+.au-stepper.is-bad .au-input { border-color: var(--danger); }
+.au-stepper.shake { animation: au-shake .4s ease; }
+@keyframes au-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.au-qchips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.au-qchip { min-width: 0; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 14px; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text); font-family: var(--font); cursor: pointer; }
+.au-qchip span { font-size: 10.5px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.au-qchip b { font-size: 14px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.au-qchip.is-on { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 12px rgba(255, 184, 0, .25); }
+.au-qchip.is-on span, .au-qchip.is-on b { color: var(--primary); }
+.au-qchip:disabled { opacity: .35; cursor: not-allowed; }
+.au-hint { font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.au-hint[hidden] { display: none; }
+.au-msg { font-size: 13px; font-weight: 700; line-height: 1.4; }
+.au-msg[hidden] { display: none; }
+.au-msg.is-bad { color: var(--danger); }
+.au-msg.is-warn { color: var(--primary); }
+
+/* Останні ставки — аватарки в рамках + емблеми ліг */
+.au-bids { display: flex; flex-direction: column; gap: 6px; }
+.au-bids[hidden] { display: none; }
+.au-bid { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 6px 12px 6px 8px; border-radius: 16px; background: var(--surface-2); }
+.au-bid.is-top { box-shadow: inset 0 0 0 1.5px var(--au-gold-line); }
+.au-bid.is-me { background: var(--primary-soft); }
+.au-bid-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.au-bid-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.au-bid-name b { min-width: 0; font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-bid-main small { font-size: 12px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.au-bid-amt { flex: none; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-display); font-weight: 900; font-size: 15px; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.au-bid.is-top .au-bid-amt { color: var(--primary); }
+
+/* Головна кнопка завжди видна внизу шторки */
+.au-go { position: sticky; bottom: 0; z-index: 2; margin: 0 -18px -14px; padding: 12px 18px 14px; background: var(--surface); border-top: 1px solid var(--border); }
+.au-go-btn.g-play { min-height: 62px; --d: 5px; font-size: clamp(14px, 4.4vw, 18px); }
+.au-go-lbl { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; line-height: 1.1; text-align: center; }
+.au-go-lbl small { font-size: 12.5px; letter-spacing: 0; }
+.au-go-btn:disabled { cursor: not-allowed; transform: none; filter: saturate(.2) brightness(.62); }
+.au-go-btn:disabled::after { display: none; }
+.au-go-btn.is-lead:disabled { filter: none; opacity: .95; }
+.au-go-btn.is-lock:disabled { filter: none; color: var(--text-muted); text-shadow: none; background: linear-gradient(180deg, #383840, #24242a); --edge: #0c0c0f; --hl: rgba(0, 0, 0, .3); --glow: transparent; }
+.au-sh-note { margin: 10px 0 0; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--text-faint); text-align: center; }
+
+/* ---------- Кнопка в тості («Перебити», «Мої ставки») ---------- */
+.au-toast-btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 8px 0 0 8px; padding: 0 16px; vertical-align: middle;
+  border: 0; border-radius: 12px; background: #121212; color: #fff; font-family: var(--font); font-weight: 900; font-size: 12.5px;
+  letter-spacing: .05em; text-transform: uppercase; cursor: pointer;
+}
+.toast-success .au-toast-btn { background: rgba(0, 0, 0, .78); }
+
+@media (prefers-reduced-motion: reduce) {
+  .au-card, .au-sum, .au-hc, .au-pic, .au-step { transition: none; }
+  .kl-view-auction .g-shine::after, .au-modal .g-shine::after,
+  .kl-view-auction .g-play::after, .au-modal .g-play::after { animation: none; display: none; }
+  .kl-view-auction .g-rays, .au-modal .g-rays, .kl-view-auction .g-pip, .kl-view-auction .g-play-pulse,
+  .au-timer.is-urgent, .au-hc-pic, .au-card.is-bumped, .au-hc.is-bumped, .is-bumped .au-tag,
+  .au-sh-price.au-flash, .au-stepper.shake { animation: none; }
+}
+@media (max-width: 420px) { .au-body .au-tag-lbl { display: none; } .au-body .au-tag { justify-content: center; } }
