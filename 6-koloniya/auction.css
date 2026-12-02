@@ -205,6 +205,19 @@
 .au-empty .k-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; font-weight: 700; }
 .au-empty .k-empty-ico { color: var(--primary); display: grid; place-items: center; }
 .au-empty-btn { margin-top: 8px; }
+/* Адмін: дата й час закриття відкритих лотів */
+.au-adm-hint { margin: 0 0 12px; font-size: 13px; line-height: 1.45; }
+.au-adm-list { display: flex; flex-direction: column; gap: 10px; }
+.au-adm-row { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: var(--surface-2, rgba(255, 255, 255, .04)); border: 1px solid var(--border, rgba(255, 255, 255, .08)); }
+.au-adm-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.au-adm-head .au-won-pic { width: 44px; height: 44px; }
+.au-adm-main { display: flex; flex-direction: column; min-width: 0; }
+.au-adm-main b { font-size: 14px; line-height: 1.3; }
+.au-adm-main small { font-size: 12px; color: var(--text-faint); line-height: 1.35; }
+.au-adm-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.au-adm-in { flex: 1 1 120px; min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border, rgba(255, 255, 255, .14));
+  background: var(--surface, #14161c); color: var(--text, #f5f5f5); font: inherit; font-size: 14px; color-scheme: dark; }
+.au-adm-save { flex: 0 0 auto; min-height: 40px; }
 .au-note { margin: 2px 4px 0; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--text-faint); text-align: center; }
 
 /* ---------- Мої призи ---------- */

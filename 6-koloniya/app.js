@@ -547,7 +547,7 @@ window.Colony.ready(function () {
 
     // Режими
     const nextTxt = next ? 'далі ' + esc(next.name) : 'маршрут пройдено';
-    const aucSub = acc.ok ? '<span class="g-timer">' + I('clock') + 'до 18:30</span>' : '<span class="kl-mode-lock">' + I('lock', 14) + ' 100% за 5 змін</span>';
+    const aucSub = acc.ok ? '<span class="g-timer">' + I('clock') + 'до ' + esc(C.cfg('auc.close') || '16:00') + '</span>' : '<span class="kl-mode-lock">' + I('lock', 14) + ' 100% за 5 змін</span>';
     const modes =
       '<div class="kl-modes">' +
         '<button class="kl-mode kl-mode-wide kl-mode-exp" type="button" data-go="expedition">' +
@@ -799,10 +799,9 @@ window.Colony.ready(function () {
     const passed = C.passed(C.MY_TEAM);
     const acc = C.access('me');
     return [
-      { pic: 'icons/fire', ico: '🔥', name: 'Сотня', need: '100+ балів за одне нарахування', ok: (st.best || 0) >= 100, r: 'common' },
-      { pic: 'icons/bolt', ico: '⚡', name: 'Двісті', need: '200+ балів за одне нарахування', ok: (st.best || 0) >= 200, r: 'rare' },
-      { pic: 'icons/target', ico: '💯', name: '150%', need: '150% за один день', ok: st.best >= 150, r: 'rare' },
-      { pic: 'icons/superstar', ico: '🚀', name: '200%', need: '200% за один день', ok: st.best >= 200, r: 'epic' },
+      { pic: 'icons/fire', ico: '🔥', name: 'Сімдесят', need: '70+ балів за один день', ok: (st.best || 0) >= 70, r: 'common' },
+      { pic: 'icons/bolt', ico: '⚡', name: 'Сотня', need: '100+ балів за один день', ok: (st.best || 0) >= 100, r: 'rare' },
+      { pic: 'icons/superstar', ico: '🚀', name: 'Півтори сотні', need: '150+ балів за один день', ok: (st.best || 0) >= 150, r: 'epic' },
       { pic: 'icons/ticket', ico: '🎟️', name: 'Допуск', need: 'Доступ до аукціону', ok: acc.ok, r: 'common' },
       { pic: 'icons/crown', ico: '👑', name: 'Топ-10', need: 'Увійти в топ-10 сезону', ok: C.isElite('me'), r: 'legendary' },
       { pic: 'planets/mars', ico: '🔴', name: 'Марс', need: 'Команда на Марсі', ok: passed.indexOf('mars') >= 0, r: 'rare' },
@@ -888,8 +887,8 @@ window.Colony.ready(function () {
       '<div class="kl-pstats">' +
         '<div><b class="gold">' + V.fmt(C.available('me')) + '</b><span>Баланс</span></div>' +
         '<div><b>' + V.fmt(st.earned || 0) + '</b><span>Зароблено</span></div>' +
-        '<div><b>' + V.fmt(st.issues) + '</b><span>Видач</span></div>' +
-        '<div><b>' + st.best + '%</b><span>Рекорд</span></div>' +
+        '<div><b>' + V.fmt(st.pts || 0) + '</b><span>Балів за місяць</span></div>' +
+        '<div><b>' + V.fmt(st.best || 0) + '</b><span>Рекорд дня</span></div>' +
       '</div>' +
       '<div class="k-seg kl-ptabs" role="tablist">' +
         '<button type="button" data-tab="collection" aria-pressed="' + (tab === 'collection') + '">Колекція</button>' +
@@ -904,7 +903,9 @@ window.Colony.ready(function () {
         '<details class="kl-how"><summary>Як рахуються Point</summary><ul>' +
           '<li><b>Бали</b> вносить керівник команди в понеділок, середу й пʼятницю (не встиг — пізніше, до кінця місяця).</li>' +
           '<li><b>1 бал = 1 Point</b>, і ті самі бали йдуть у рейтинг сезону, досвід і паливо команди в Експедиції.</li>' +
-          '<li><b>Аукціон</b> — ставки може робити кожен, у кого є Point; елітні лоти — для топ-' + C.ECON.ELITE_TOP + ' сезону.</li>' +
+          '<li><b>Аукціон</b> — ставки може робити кожен, у кого є Point. Перерви й обмін досвідом — щодня до ' + esc(C.cfg('auc.close') || '16:00') +
+            '; «Місяць без змін вихідного» і «без змін до 20:00» — окремий лот у кожної команди, до ' + esc(String(C.cfg('auc.teamDay') || 28)) + '-го о ' + esc(C.cfg('auc.teamTime') || '16:00') + '.</li>' +
+          '<li><b>Місто</b> приносить Point за кожен робочий день з балами — до ' + esc(String(C.cfg('city.cap') || 40)) + '% від ваших власних балів.</li>' +
           '<li><b>Сезон = місяць.</b> 1-го числа о ' + esc(C.cfg('schedule.close')) + ' усе починається з нуля: Point, бали, серії, місто й експедиція. Рівень, рамки й трофеї лишаються.</li>' +
           (C.giftRules().on ? '<li><b>Подарунки</b>: можна дарувати колегам до ' + C.cfg('gifts.day') + ' Point на день (у рейтинг не рахуються).</li>' : '') +
           '<li><b>Досвід (XP)</b> = зароблені бали. Рівні відкривають нові рамки.</li>' +

@@ -628,10 +628,25 @@
 
   // Відповідь сервера зі спільним станом (після дії оператора чи оновлення)
   function rosterKey(list) { return (list || []).map(function (r) { return r.uid + ':' + r.team; }).sort().join('|'); }
+  // Адмін змінив комусь ПІБ — оновлюємо імена на льоту (без перезавантаження)
+  function syncNames(list) {
+    let ch = false;
+    (list || []).forEach(function (r) {
+      const o = C.op && C.op(localId(r.uid));
+      const nm = String(r.name || '').trim();
+      if (!o || !nm || o.name === nm) return;
+      const p = nm.split(/\s+/);
+      o.name = nm; o.first = p[0]; o.short = p[1] ? p[0] + ' ' + p[1][0] + '.' : p[0];
+      if (r.uid === myUid && user && user.name !== nm) setUser(Object.assign({}, user, { name: nm }));
+      ch = true;
+    });
+    return ch;
+  }
   function applyDept(r) {
     if (!r) return;
     if (rosterKey(r.roster) !== rosterKey(dept.roster) || !!r.writer !== writer) { location.reload(); return; }
     dept.today = r.today; dept.now = r.now; dept.staff = r.staff;
+    if (syncNames(r.roster) && !(r.data && r.data !== 'same')) { C.emit('change'); if (C.refreshView) C.refreshView(); }
     if (r.data && r.data !== 'same') {
       const sh = inLocal(r.data);
       staffRoles(sh);
@@ -929,6 +944,9 @@
           '<div><span>Зареєстровано</span><b>' + esc(when(u.createdAt)) + '</b></div>' +
           '<div><span>Останній вхід</span><b>' + esc(when(u.lastLoginAt)) + '</b></div>' +
           '<div><span>Прогрес збережено</span><b>' + esc(when(u.savedAt)) + (u.bytes ? ' · ' + Math.max(1, Math.round(u.bytes / 1024)) + ' КБ' : '') + '</b></div></div>' +
+        '<div class="cl-dept-edit"><b>ПІБ</b>' +
+          '<label class="cl-field"><span>Як у таблиці Excel — тоді бали знайдуть людину самі</span><input class="cl-input" data-dn type="text" maxlength="60" autocomplete="off" value="' + esc(u.name) + '"></label>' +
+          '<button class="k-btn k-btn-soft k-btn-block" type="button" data-u="name">Зберегти ПІБ</button></div>' +
         (u.pending ? '' : deptHtml(di, u)) +
         '<div class="cl-uact">' +
           (u.pending ? '<button class="k-btn k-btn-primary k-btn-block" type="button" data-u="approve">' + icon('check', 18) + 'Підтвердити акаунт</button>' : '') +
@@ -941,8 +959,8 @@
       actions: [],
     });
     const run = async function (fn, okMsg) {
-      try { await fn(); if (okMsg) V.toast(okMsg, 'success'); m.close(); reload(); }
-      catch (e) { if (e.status === 401) return expired(); V.toast('⚠️ ' + esc(errText(e)), 'danger', 4000); }
+      try { await fn(); if (okMsg) V.toast(okMsg, 'success'); m.close(); reload(); return true; }
+      catch (e) { if (e.status === 401) return expired(); V.toast('⚠️ ' + esc(errText(e)), 'danger', 4000); return false; }
     };
     m.el.querySelectorAll('[data-u]').forEach(function (b) {
       b.onclick = async function () {
@@ -952,6 +970,16 @@
           if ((kind === 'operator' || kind === 'activator' || kind === 'manager') && !team) { V.toast('Оберіть команду', 'danger'); return; }
           run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id) + '/dept', { kind: kind, team: team || null }); }, '✅ ' + u.name + ': ' + KIND_NAMES[kind] + (team ? ' · ' + teamName(di, team) : ''))
             .then(function () { if (C.cloud && C.cloud.refresh) setTimeout(C.cloud.refresh, 400); });
+        } else if (a === 'name') {
+          const nm = m.el.querySelector('[data-dn]').value.replace(/\s+/g, ' ').trim();
+          if (nm.length < 2 || nm.length > 60) { V.toast('ПІБ — від 2 до 60 символів', 'danger'); return; }
+          if (nm === u.name) { V.toast('ПІБ не змінився'); return; }
+          run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id), { name: nm }); }, '✅ ПІБ змінено: ' + nm)
+            .then(function (ok) {
+              if (!ok) return;
+              if (self) { setUser(Object.assign({}, user, { name: nm })); if (C.setMeName) C.setMeName(nm); }
+              if (C.cloud && C.cloud.refresh) setTimeout(C.cloud.refresh, 400);
+            });
         } else if (a === 'approve') {
           run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id), { approved: true }); }, '✅ ' + u.name + ' може входити');
         } else if (a === 'temp') {

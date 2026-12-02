@@ -1368,7 +1368,7 @@
       '<div class="ex-sheet-art g-r-' + rar + '">' + art + '<div class="ex-sheet-chip">' + chip + '</div></div>' +
       '<p class="ex-sheet-line">' + esc(PLANET_LINE[c.id] || '') + '</p>' +
       (reward ? '<div class="g-card g-r-' + rar + ' ex-sheet-box ex-sheet-rwbox"><div class="ex-sheet-rwtop"><span class="k-eyebrow">Нагорода команди</span><span class="g-rarity g-r-' + rar + '">' + esc(rarName(rar)) + '</span></div><div class="ex-sheet-rew"><span>' + rewardIcon(reward) + '</span><b>' + esc(rewardLine(reward)) + '</b></div></div>' : '') +
-      '<div class="ex-sheet-box"><div class="k-eyebrow">' + (i === 0 ? 'Є в місті' : passed ? 'Відкрито в місті' : 'Відкриє в місті') + '</div><div class="ex-blds">' + blds + '</div></div>' +
+      (blds ? '<div class="ex-sheet-box"><div class="k-eyebrow">' + (i === 0 ? 'Є в місті' : passed ? 'Відкрито в місті' : 'Відкриє в місті') + '</div><div class="ex-blds">' + blds + '</div></div>' : '') +
       (i === 0 ? '' : '<div class="ex-sheet-box"><div class="k-eyebrow">Хто вже долетів</div><div class="ex-trs">' + teams + '</div></div>') +
     '</div>';
     const actions = [];

@@ -98,8 +98,8 @@
     ACCESS_EFF: 1.0,         // допуск до аукціону: середня ефективність за останні робочі дні ≥ 100%
     ACCESS_DAYS: 5,          // ...рахуємо за останні 5 робочих днів (мінімум 3)
     ELITE_TOP: 10,           // еліта = топ-10 сезону (доступ до елітних лотів)
-    GOAL_PER_MEMBER: 2450,   // місячна мета команди = учасники × 2450 поінтів
-    DEPT_GOAL_PER_MEMBER: 2000, // спільна мета відділу (космічна станція) — трохи нижча, щоб її досягали разом
+    GOAL_PER_MEMBER: 1700,   // місячна мета команди = учасники × 1700 (Сатурн — коли вся команда на рівні топ-операторів)
+    DEPT_GOAL_PER_MEMBER: 1300, // спільна мета відділу (космічна станція) — середній місяць оператора
     WORK_PROB: 0.72,         // демо: ймовірність, що оператор працює в конкретний день (графік змін)
   };
 
@@ -208,10 +208,10 @@
   const CHECKPOINTS = [
     { id: 'orbit',   name: 'Орбіта',          icon: '🌍', pct: 0,   reward: null, unlocks: ['house', 'garden', 'cafe'] },
     { id: 'moon',    name: 'Місяць',          icon: '🌙', pct: 15,  reward: { prize: 'points', amount: 50, scope: 'all', text: '+50 Point кожному' }, unlocks: ['workshop', 'park'] },
-    { id: 'alpha',   name: 'Станція Альфа',   icon: '🛰️', pct: 30,  reward: { prize: 'points', amount: 100, scope: 'all', text: '+100 Point кожному' }, unlocks: ['market'] },
-    { id: 'mars',    name: 'Марс',            icon: '🔴', pct: 47,  reward: { prize: 'points', amount: 150, scope: 'all', text: '+150 Point кожному' }, unlocks: ['greenhouse'] },
-    { id: 'belt',    name: 'Пояс астероїдів', icon: '☄️', pct: 70,  reward: { prize: 'break15', scope: 'all', text: '+15 хв до перерви кожному' }, unlocks: ['mine'] },
-    { id: 'jupiter', name: 'Юпітер',          icon: '🪐', pct: 85,  reward: { prize: 'points', amount: 300, scope: 'all', text: '+300 Point кожному' }, unlocks: ['observatory'] },
+    { id: 'alpha',   name: 'Станція Альфа',   icon: '🛰️', pct: 30,  reward: { prize: 'points', amount: 100, scope: 'all', text: '+100 Point кожному' }, unlocks: ['market', 'greenhouse'] },
+    { id: 'mars',    name: 'Марс',            icon: '🔴', pct: 45,  reward: { prize: 'points', amount: 150, scope: 'all', text: '+150 Point кожному' }, unlocks: ['mine', 'observatory'] },
+    { id: 'belt',    name: 'Пояс астероїдів', icon: '☄️', pct: 65,  reward: { prize: 'break15', scope: 'all', text: '+15 хв до перерви кожному' }, unlocks: [] },
+    { id: 'jupiter', name: 'Юпітер',          icon: '🪐', pct: 85,  reward: { prize: 'points', amount: 300, scope: 'all', text: '+300 Point кожному' }, unlocks: [] },
     { id: 'saturn',  name: 'Сатурн',          icon: '💫', pct: 100, reward: { prize: 'meeting', scope: 'team', text: 'Зустріч групи' }, unlocks: ['monument'] },
   ];
 
@@ -513,7 +513,7 @@
     const byName = o.by === 'auto' ? 'Демо' : actorName();
     const now = Date.now();
     const before = { rank: rankOf('me'), teamPct: teamPct(MY_TEAM), coins: S.ops.me.coins, act: actBefore() };
-    const perOp = {}, dates = {}, teams = {};
+    const perOp = {}, dayN = {}, dates = {}, teams = {};
     let n = 0;
     (rows || []).forEach(function (r) {
       const op = OP_BY_ID[r.opId];
@@ -529,6 +529,7 @@
         if (old) revertEntry(op, d, rec);
         creditEntry(op, d, rec, pts);
         perOp[op.id] = (perOp[op.id] || 0) + pts - (old ? old.pts : 0);
+        if (!old) dayN[op.id] = (dayN[op.id] || 0) + 1;
         rec.teams[op.team] = { by: byName, at: now };
         rec.at = now;
         dates[d] = true; teams[op.team] = true; n++;
@@ -539,7 +540,7 @@
     const tl = Object.keys(teams);
     let total = 0;
     Object.keys(perOp).forEach(function (id) { total += perOp[id]; });
-    const imp = { id: 'i' + S.seq++ + '-' + now.toString(36), at: now, by: byName, teams: tl, dates: dl, ops: perOp, total: total };
+    const imp = { id: 'i' + S.seq++ + '-' + now.toString(36), at: now, by: byName, teams: tl, dates: dl, ops: perOp, days: dayN, total: total };
     S.imports.unshift(imp);
     if (S.imports.length > 60) S.imports.length = 60;
     // Запис-«нарахування» для модулів (місто, експедиція, підсумок): сума кожного за це завантаження
@@ -573,7 +574,10 @@
   // Для модулів: одне завантаження як «день» — сума кожного (дата = останній день у таблиці)
   function importRecord(imp) {
     const entries = {};
-    Object.keys(imp.ops).forEach(function (id) { const v = imp.ops[id]; entries[id] = v > 0 ? { i: v, eff: null, pts: v, coins: v, mult: 1 } : null; });
+    Object.keys(imp.ops).forEach(function (id) {
+      const v = imp.ops[id];
+      entries[id] = v > 0 ? { i: v, eff: null, pts: v, coins: v, mult: 1, days: imp.days ? imp.days[id] || 0 : 1 } : null;
+    });
     return { date: imp.dates[imp.dates.length - 1], norm: 0, normAuto: 0, by: imp.by, at: imp.at, entries: entries, importId: imp.id };
   }
   function lastImport(teamId) { return (S.imports || []).find(function (i) { return !teamId || i.teams.indexOf(teamId) >= 0; }) || null; }
@@ -1845,7 +1849,7 @@
       ] },
       { title: 'Подяки керівника', fields: [
         { key: 'kudos.max', label: 'Подяк на день', type: 'int', def: 3, min: 0, max: 15, step: 1 },
-        { key: 'kudos.point', label: 'Point за подяку', type: 'int', def: 20, min: 0, max: 200, step: 5, unit: 'Point' },
+        { key: 'kudos.point', label: 'Point за подяку', type: 'int', def: 10, min: 0, max: 200, step: 5, unit: 'Point' },
       ] },
       { title: 'Ручні нарахування', note: 'Керівник команди може нарахувати чи списати людині не більше за місяць. Адмін — без ліміту.', fields: [
         { key: 'points.manual', label: 'Ліміт керівника на людину', type: 'int', def: 300, min: 0, max: 5000, step: 50, unit: 'Point' },
@@ -1925,7 +1929,7 @@
         { key: 'schedule.from', label: 'Внесення з', type: 'time', def: '14:00', options: TIME_OPTS },
         { key: 'schedule.to', label: 'Внесення до', type: 'time', def: '18:00', options: TIME_OPTS },
         { key: 'schedule.remind', label: 'Нагадати керівнику о', type: 'time', def: '17:00', options: TIME_OPTS },
-        { key: 'schedule.close', label: 'Аукціон і сезон закриваються о', type: 'time', def: '18:30', options: TIME_OPTS },
+        { key: 'schedule.close', label: 'День і сезон закриваються о', hint: 'лоти аукціону — у свій час (Аукціон → Завершення лотів)', type: 'time', def: '18:30', options: TIME_OPTS },
       ] },
       { title: 'Святкові дні', note: 'У свято дані не вносять, серії не згорають.', fields: [
         { key: 'schedule.holidays', label: 'Свята', type: 'dates', def: [] },
@@ -1934,7 +1938,7 @@
     validate: function (get) {
       if (get('schedule.from') >= get('schedule.to')) return 'Початок внесення має бути раніше за кінець';
       if (get('schedule.remind') < get('schedule.from') || get('schedule.remind') > get('schedule.to')) return 'Нагадування — у межах вікна внесення';
-      if (get('schedule.close') < get('schedule.to')) return 'Аукціон має закриватися не раніше, ніж закінчується внесення';
+      if (get('schedule.close') < get('schedule.to')) return 'День має закриватися не раніше, ніж закінчується внесення';
       return null;
     },
   });

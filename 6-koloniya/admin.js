@@ -88,6 +88,8 @@
       '<div class="k-section">' + seasonCard() + '</div>' +
       '<div class="k-section"><div class="ad-rows">' + rows +
         // Онлайн-режим: адмін бачить акаунти (тимчасовий пароль, блокування, видалення)
+        (C.auctionAdmin ? '<button class="ad-row" type="button" data-act="au-lots"><span class="ad-row-ico">' + I('gavel', 22) + '</span>' +
+          '<span class="ad-row-main"><b>Лоти аукціону</b><small>Коли закривається кожен відкритий лот — дата й час</small></span>' + I('chevronR', 18) + '</button>' : '') +
         (C.cloud && C.cloud.isAdmin() ? '<button class="ad-row" type="button" data-act="accounts"><span class="ad-row-ico">' + I('user', 22) + '</span>' +
           '<span class="ad-row-main"><b>Акаунти</b><small>Хто зареєструвався, тимчасовий пароль, блокування</small></span>' + I('chevronR', 18) + '</button>' : '') +
       '</div></div>' +
@@ -501,6 +503,7 @@
       case 'ff': fastForward(); break;
       case 'add-op': if (C.mgr) C.mgr.openAddOp(rerender); break;
       case 'accounts': if (C.cloud) { haptic(6); C.cloud.openAccounts(); } break;
+      case 'au-lots': if (C.auctionAdmin) { haptic(6); C.auctionAdmin.open(); } break;
       default: break;
     }
   }

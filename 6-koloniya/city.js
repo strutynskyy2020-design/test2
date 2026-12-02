@@ -4,12 +4,16 @@
 
    ДЛЯ ОПЕРАТОРА — ТРИ ПРАВИЛА
    1. Будуєте будівлі за Point (кнопка «БУДУВАТИ» або «+» на мапі).
-   2. Дохідні будівлі платять щодня, але ЛИШЕ за день, коли ваш результат ≥ 100%.
-      Дохід нараховується, коли керівник вносить дані за вчора ('day:entered').
-   3. Кавʼярня й Парк дають додаткову перерву: запит погоджує керівник, повтор — через N днів.
+   2. Дохідні будівлі платять за кожен робочий день з балами (дні з таблиці Excel).
+      Дохід нараховується, коли керівник завантажує таблицю ('day:entered').
+   3. Кавʼярня й Парк дають додаткову перерву: запит погоджує керівник, повтор — через N днів (30 / 20 / 15).
+
+   БАЛАНС (грудень 2026): середній оператор — 1300 балів за місяць (поганий — 900, топ — 1700).
+   • Усе місто (усі будівлі на макс. рівні) ≈ 1315 Point — такий гравець збудує його до ~20 числа.
+   • Дохід міста — до 40% власних балів (city.cap): разом з експедицією ≈ 2000 Point за місяць, не більше.
 
    ЗАПОБІЖНИКИ ІНФЛЯЦІЇ
-   • дохід міста за день ≤ Point, які оператор заробив сам того дня (INCOME_CAP);
+   • дохід міста за нарахування ≤ 40% Point, які оператор заробив сам (INCOME_CAP);
    • кожна наступна копія дохідної будівлі дорожча на 30% (COPY_MARKUP); ліміти копій;
    • кулдауни бонусних будівель.
 
@@ -57,9 +61,9 @@
   /* ---------- Стадії ---------- */
   const STAGES = [
     { name: 'Село',      icon: '🛖', dev: 0,   plots: 12, bonus: 0,    perks: ['12 ділянок біля перехрестя'] },
-    { name: 'Містечко',  icon: '🏘️', dev: 100, plots: 24, bonus: 0.05, perks: ['+12 ділянок і кільце з фонтаном', 'Дохід міста +5%', 'Більше авто й людей'] },
-    { name: 'Місто',     icon: '🏙️', dev: 300, plots: 36, bonus: 0.10, perks: ['+12 ділянок', 'Дохід міста +10%', 'Можна будувати Хмарочос', 'Автобус'] },
-    { name: 'Мегаполіс', icon: '🌆', dev: 650, plots: 48, bonus: 0.15, perks: ['Уся мапа — 48 ділянок', 'Дохід міста +15%', 'Трамвай', 'Разово: +15 хв до перерви'] },
+    { name: 'Містечко',  icon: '🏘️', dev: 30,  plots: 24, bonus: 0.05, perks: ['+12 ділянок і кільце з фонтаном', 'Дохід міста +5%', 'Більше авто й людей'] },
+    { name: 'Місто',     icon: '🏙️', dev: 75,  plots: 36, bonus: 0.10, perks: ['+12 ділянок', 'Дохід міста +10%', 'Можна будувати Хмарочос', 'Автобус'] },
+    { name: 'Мегаполіс', icon: '🌆', dev: 160, plots: 48, bonus: 0.15, perks: ['Уся мапа — 48 ділянок', 'Дохід міста +15%', 'Трамвай', 'Разово: +15 хв до перерви'] },
   ];
   function stageOfDev(dev) { let s = 0; STAGES.forEach(function (x, i) { if (dev >= x.dev) s = i; }); return s; }
   function stageMult(stage) { return 1 + STAGES[stage].bonus; }
@@ -74,31 +78,31 @@
      icons — емодзі лише для тексту (тости, підсумок дня); на екрані — SVG-ілюстрації.
      ========================================================== */
   const B = {
-    house:       { name: 'Будинок',      kind: 'income', icons: ['🏠', '🏡', '🏘️'], max: 5, cost: [90, 110, 170],  inc: [8, 15, 24],   dev: [9, 19, 35],    ground: 'yard', lit: true },
-    garden:      { name: 'Сад',          kind: 'income', icons: ['🌱', '🌻', '🍎'], max: 3, cost: [110, 130, 200], inc: [10, 18, 29],  dev: [11, 24, 44],   ground: 'soil' },
-    workshop:    { name: 'Майстерня',    kind: 'income', icons: ['🛠️', '🏭', '🏭'], max: 2, cost: [220, 260, 380], inc: [20, 37, 57],  dev: [22, 48, 86],   ground: 'yard', lit: true },
-    market:      { name: 'Ринок',        kind: 'income', icons: ['🏪', '🛍️', '🏬'], max: 2, cost: [320, 380, 520], inc: [29, 53, 81],  dev: [32, 70, 122],  ground: 'plaza', lit: true },
-    greenhouse:  { name: 'Теплиця',      kind: 'income', icons: ['🌿', '🍅', '🍓'], max: 2, cost: [400, 460, 640], inc: [36, 66, 100], dev: [40, 86, 150],  ground: 'soil' },
-    mine:        { name: 'Шахта',        kind: 'income', icons: ['⛏️', '⛰️', '💎'], max: 1, cost: [560, 640, 860], inc: [50, 92, 138], dev: [56, 120, 206], ground: 'rock' },
-    cafe:        { name: 'Кавʼярня',     kind: 'bonus', icons: ['☕', '🥐', '🍰'], max: 1, cost: [150, 200, 300], dev: [15, 35, 65], ground: 'plaza', lit: true,
-                   bonus: [{ prize: 'break10', cd: 7 }, { prize: 'break10', cd: 6 }, { prize: 'break10', cd: 5 }] },
-    park:        { name: 'Парк',         kind: 'bonus', icons: ['🏕️', '🏞️', '🎡'], max: 1, cost: [200, 260, 380], dev: [20, 46, 84], ground: 'park',
-                   bonus: [{ prize: 'break15', cd: 10 }, { prize: 'break15', cd: 8 }, { prize: 'break20', cd: 8 }] },
-    oak:         { name: 'Дерево',       kind: 'decor', icons: ['🌳'], max: 8, cost: [25],  dev: [3],  ground: 'grass' },
-    flowers:     { name: 'Клумба',       kind: 'decor', icons: ['🌷'], max: 6, cost: [35],  dev: [4],  ground: 'grass' },
-    bench:       { name: 'Лавка',        kind: 'decor', icons: ['🪑'], max: 6, cost: [40],  dev: [4],  ground: 'grass' },
-    lantern:     { name: 'Ліхтар',       kind: 'decor', icons: ['🏮'], max: 6, cost: [45],  dev: [5],  ground: 'grass', lit: true },
-    sakura:      { name: 'Сакура',       kind: 'decor', icons: ['🌸'], max: 4, cost: [60],  dev: [6],  ground: 'grass' },
-    windmill:    { name: 'Вітряк',       kind: 'decor', icons: ['🌾'], max: 2, cost: [110], dev: [10], ground: 'grass' },
-    fountain:    { name: 'Фонтан',       kind: 'decor', icons: ['⛲'], max: 2, cost: [120], dev: [10], ground: 'plaza' },
-    tree:        { name: 'Новорічна ялинка', kind: 'decor', icons: ['🎄'], max: 1, cost: [180], dev: [18], seasonal: [11, 12], ground: 'plaza', lit: true },
-    observatory: { name: 'Обсерваторія', kind: 'decor', icons: ['🔭', '📡', '🛰️'], max: 1, cost: [450, 380, 520], dev: [45, 83, 135], ground: 'plaza', lit: true },
-    skyscraper:  { name: 'Хмарочос',     kind: 'decor', icons: ['🏢', '🏨', '🏙️'], max: 2, cost: [800, 600, 800], dev: [80, 140, 220], needStage: 2, ground: 'plaza', lit: true },
-    monument:    { name: 'Монумент сезону', kind: 'decor', icons: ['🏆'], max: 99, cost: [0], dev: [40], gift: true, ground: 'plaza', lit: true },
+    house:       { name: 'Будинок',      kind: 'income', icons: ['🏠', '🏡', '🏘️'], max: 2, cost: [15, 15, 20], inc: [1, 2, 3], dev: [2, 3, 4],  ground: 'yard', lit: true },
+    garden:      { name: 'Сад',          kind: 'income', icons: ['🌱', '🌻', '🍎'], max: 2, cost: [20, 20, 25], inc: [1, 2, 3], dev: [2, 3, 5],  ground: 'soil' },
+    workshop:    { name: 'Майстерня',    kind: 'income', icons: ['🛠️', '🏭', '🏭'], max: 1, cost: [30, 25, 35], inc: [1, 2, 3], dev: [3, 5, 6],  ground: 'yard', lit: true },
+    market:      { name: 'Ринок',        kind: 'income', icons: ['🏪', '🛍️', '🏬'], max: 1, cost: [40, 30, 40], inc: [2, 3, 4], dev: [4, 6, 8],  ground: 'plaza', lit: true },
+    greenhouse:  { name: 'Теплиця',      kind: 'income', icons: ['🌿', '🍅', '🍓'], max: 1, cost: [45, 35, 50], inc: [2, 3, 5], dev: [5, 7, 9],  ground: 'soil' },
+    mine:        { name: 'Шахта',        kind: 'income', icons: ['⛏️', '⛰️', '💎'], max: 1, cost: [50, 40, 55], inc: [2, 4, 5], dev: [5, 8, 10], ground: 'rock' },
+    cafe:        { name: 'Кавʼярня',     kind: 'bonus', icons: ['☕', '🥐', '🍰'], max: 1, cost: [25, 25, 35], dev: [3, 6, 9], ground: 'plaza', lit: true,
+                   bonus: [{ prize: 'break10', cd: 30 }, { prize: 'break10', cd: 20 }, { prize: 'break10', cd: 15 }] },
+    park:        { name: 'Парк',         kind: 'bonus', icons: ['🏕️', '🏞️', '🎡'], max: 1, cost: [35, 35, 45], dev: [4, 7, 10], ground: 'park',
+                   bonus: [{ prize: 'break15', cd: 30 }, { prize: 'break15', cd: 20 }, { prize: 'break15', cd: 15 }] },
+    oak:         { name: 'Дерево',       kind: 'decor', icons: ['🌳'], max: 6, cost: [5],  dev: [3], ground: 'grass' },
+    flowers:     { name: 'Клумба',       kind: 'decor', icons: ['🌷'], max: 4, cost: [5],  dev: [3], ground: 'grass' },
+    bench:       { name: 'Лавка',        kind: 'decor', icons: ['🪑'], max: 3, cost: [10], dev: [3], ground: 'grass' },
+    lantern:     { name: 'Ліхтар',       kind: 'decor', icons: ['🏮'], max: 3, cost: [10], dev: [4], ground: 'grass', lit: true },
+    sakura:      { name: 'Сакура',       kind: 'decor', icons: ['🌸'], max: 2, cost: [15], dev: [5], ground: 'grass' },
+    windmill:    { name: 'Вітряк',       kind: 'decor', icons: ['🌾'], max: 1, cost: [20], dev: [6], ground: 'grass' },
+    fountain:    { name: 'Фонтан',       kind: 'decor', icons: ['⛲'], max: 1, cost: [30], dev: [8], ground: 'plaza' },
+    tree:        { name: 'Новорічна ялинка', kind: 'decor', icons: ['🎄'], max: 1, cost: [20], dev: [6], seasonal: [11, 12], ground: 'plaza', lit: true },
+    observatory: { name: 'Обсерваторія', kind: 'decor', icons: ['🔭', '📡', '🛰️'], max: 1, cost: [30, 25, 30], dev: [8, 12, 16], ground: 'plaza', lit: true },
+    skyscraper:  { name: 'Хмарочос',     kind: 'decor', icons: ['🏢', '🏨', '🏙️'], max: 1, cost: [45, 35, 45], dev: [10, 16, 22], needStage: 2, ground: 'plaza', lit: true },
+    monument:    { name: 'Монумент сезону', kind: 'decor', icons: ['🏆'], max: 99, cost: [0], dev: [10], gift: true, ground: 'plaza', lit: true },
     // лише для старих міст (у каталозі їх немає)
-    pond:        { name: 'Ставок',       kind: 'decor', icons: ['🦆'], max: 2, cost: [80],  dev: [8],  ground: 'water', legacy: true },
-    statue:      { name: 'Статуя',       kind: 'decor', icons: ['🗿'], max: 2, cost: [150], dev: [12], ground: 'plaza', legacy: true },
-    carousel:    { name: 'Карусель',     kind: 'decor', icons: ['🎠'], max: 1, cost: [160], dev: [12], ground: 'plaza', lit: true, legacy: true },
+    pond:        { name: 'Ставок',       kind: 'decor', icons: ['🦆'], max: 2, cost: [10], dev: [3], ground: 'water', legacy: true },
+    statue:      { name: 'Статуя',       kind: 'decor', icons: ['🗿'], max: 2, cost: [15], dev: [4], ground: 'plaza', legacy: true },
+    carousel:    { name: 'Карусель',     kind: 'decor', icons: ['🎠'], max: 1, cost: [15], dev: [4], ground: 'plaza', lit: true, legacy: true },
   };
   // Порядок у каталозі
   const ORDER = ['house', 'garden', 'workshop', 'market', 'greenhouse', 'mine', 'cafe', 'park',
@@ -108,7 +112,7 @@
   const NAME_IDEAS = ['Затишне', 'Сонячне', 'Нова Колонія', 'Зоряне', 'Калинове'];
 
   let COPY_MARKUP = 0.3;   // кожна наступна копія дохідної будівлі дорожча на 30%
-  let INCOME_CAP = 1;      // дохід міста за день ≤ Point, які оператор заробив сам
+  let INCOME_CAP = 0.4;    // дохід міста за нарахування ≤ 40% Point, які оператор заробив сам
 
   function levels(type) { return B[type].cost.length; }
   function glyph(type, lvl) { const ic = B[type].icons; return ic[Math.min(ic.length, lvl || 1) - 1]; }
@@ -1130,16 +1134,16 @@
   function buildCost(type) {
     const b = B[type];
     const n = countType(st.plots, type);
-    return b.kind === 'income' && n ? Math.round(b.cost[0] * (1 + COPY_MARKUP * n) / 10) * 10 : b.cost[0];
+    return b.kind === 'income' && n ? Math.round(b.cost[0] * (1 + COPY_MARKUP * n) / 5) * 5 : b.cost[0];
   }
   function spentOf(p) { return Math.max(0, num(p.spent, 0)); }
-  // Скільки Point оператор зазвичай заробляє сам за робочий день (≈ ліміт доходу міста)
+  // Ліміт доходу міста за робочий день: INCOME_CAP (40%) від балів, які оператор зазвичай заробляє сам за день
   function ownDaily() {
     const s = C.opState('me');
     const h = s.hist.slice(-5);
-    if (!h.length) return 100;
+    if (!h.length) return 25;
     const avg = h.reduce(function (a, x) { return a + x.pts; }, 0) / h.length;
-    return Math.max(50, Math.round(avg * C.streakMult(s.streak) * INCOME_CAP));
+    return Math.max(5, Math.round(avg * INCOME_CAP));
   }
   function inSeason(b) { return !b.seasonal || b.seasonal.indexOf(Number(C.today().slice(5, 7))) >= 0; }
 
@@ -1163,7 +1167,7 @@
   // Що дає будівля: { big, note } — великий рядок і одна коротка примітка
   function givesParts(type, lvl, info, p) {
     const b = B[type];
-    if (b.kind === 'income') return { big: '+' + incOf(type, lvl, info) + ' Point/день', note: 'у дні ≥ 100%' };
+    if (b.kind === 'income') return { big: '+' + incOf(type, lvl, info) + ' Point/день', note: 'за кожен робочий день з балами' };
     if (b.kind === 'bonus') { const bn = b.bonus[lvl - 1]; return { big: '+' + C.PRIZES[bn.prize].minutes + ' хв перерви', note: 'раз на ' + daysWord(bn.cd) + ' · погоджує керівник' }; }
     if (b.gift) return { big: '+' + b.dev[lvl - 1] + ' до розвитку', note: p && p.name ? '«' + p.name + '»' : 'подарунок експедиції' };
     return { big: '+' + b.dev[lvl - 1] + ' до розвитку', note: 'прикраса міста' };
@@ -2319,10 +2323,10 @@
     const y = yesterdayLine();
     const has = info.income > 0;
     const own = ownDaily();
-    const capped = has && info.income > own;   // запобіжник: не більше, ніж оператор заробляє сам
-    const capText = 'Ліміт: будівлі могли б дати +' + P(info.income) + ', але місто платить не більше, ніж ви заробили за день самі';
+    const capped = has && info.income > own;   // запобіжник: не більше 40% від того, що оператор заробляє сам
+    const capText = 'Ліміт: будівлі могли б дати +' + P(info.income) + ', але місто платить до ' + Math.round(INCOME_CAP * 100) + '% від ваших власних балів';
     return '<section class="k-card k-card-gold ct-inc" aria-label="Дохід міста">' +
-      '<div class="k-eyebrow">Дохід міста · дні ≥ 100%</div>' +
+      '<div class="k-eyebrow">Дохід міста · за робочий день</div>' +
       '<div class="ct-inc-big"><b class="k-stat-val' + (has ? ' gold' : '') + '">' + (capped ? '≈+' : has ? '+' : '') + fmt(capped ? own : info.income) + '</b><span>Point/день</span>' +
         (capped ? '<span class="k-chip k-chip-warn ct-cap" title="' + esc(capText) + '" aria-label="' + esc(capText) + '">ліміт</span>' : '') + '</div>' +
       '<div class="ct-inc-y is-' + y.tone + '"><span class="ct-inc-y-ico" aria-hidden="true">' + y.ico + '</span><span>' + esc(y.text) + '</span></div>' +
@@ -2836,11 +2840,12 @@
     st.lastPayDate = C.today();
     let entry;
     if (e.notMine) return;                 // нарахування іншої команди
-    if (mine && mine.pts > 0) {
+    const nd = mine && typeof mine.days === 'number' ? mine.days : 1;   // робочих днів з балами в цьому нарахуванні
+    if (mine && mine.pts > 0 && nd > 0) {
       const per = {};
       let pot = 0;
-      st.plots.forEach(function (p, i) { if (!p) return; const v = plotIncome(p, info.mult); if (v > 0) { per[i] = v; pot += v; } });
-      // Запобіжник: місто дає не більше, ніж оператор заробив сам за цей день
+      st.plots.forEach(function (p, i) { if (!p) return; const v = plotIncome(p, info.mult) * nd; if (v > 0) { per[i] = v; pot += v; } });
+      // Запобіжник: місто дає не більше INCOME_CAP (40%) від балів, які оператор заробив сам за ці дні
       const cap = Math.max(0, Math.round((mine.coins || 0) * INCOME_CAP));
       let amt = pot;
       if (pot > cap) {
@@ -2850,13 +2855,13 @@
         if (top !== undefined) { per[top] += cap - amt; amt = cap; }
       }
       Object.keys(per).forEach(function (i) { if (!per[i]) delete per[i]; else st.plots[i].earned = (st.plots[i].earned || 0) + per[i]; });
-      entry = { d: date, st: 'paid', amt: amt, pts: mine.pts, pot: pot, capped: pot > amt };
+      entry = { d: date, st: 'paid', amt: amt, pts: mine.pts, pot: pot, capped: pot > amt, days: nd };
       if (amt > 0) {
         st.incomeTotal += amt;
         st.lastIncome = { date: date, amt: amt, per: per, seen: false };
         if (C.cityIncome) C.cityIncome(e.importId || date, amt); else C.addCoins('me', amt, 'Дохід міста');
-        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за нарахування +' + fmt(mine.pts) + '.' +
-          (entry.capped ? ' Це ліміт: місто дає не більше, ніж ви заробили самі.' : '') });
+        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за ' + nd + ' ' + plural(nd, 'робочий день', 'робочі дні', 'робочих днів') + '.' +
+          (entry.capped ? ' Це ліміт: місто дає до ' + Math.round(INCOME_CAP * 100) + '% від ваших власних балів.' : '') });
       } else {
         C.addSummaryLine({ icon: '🏙️', html: 'У місті ще немає дохідних будівель — збудуйте Будинок або Сад, і кожне нарахування балів приноситиме ще й дохід.' });
       }
@@ -2950,7 +2955,7 @@
     if (b.inc) for (let i = 0; i < n; i++) out.push({ key: 'city.b.' + type + '.inc.' + i, label: 'Дохід/день: рівень ' + (i + 1), short: b.name + ' · дохід рівня ' + (i + 1), type: 'int', def: b.inc[i], min: 0, max: 1000, step: 1, unit: 'Point' });
     if (b.bonus) for (let i = 0; i < n; i++) {
       out.push({ key: 'city.b.' + type + '.prize.' + i, label: 'Перерва: рівень ' + (i + 1), short: b.name + ' · перерва рівня ' + (i + 1), type: 'prize', def: b.bonus[i].prize, options: BREAK_OPTS });
-      out.push({ key: 'city.b.' + type + '.cd.' + i, label: 'Повтор: рівень ' + (i + 1), short: b.name + ' · повтор рівня ' + (i + 1), type: 'int', def: b.bonus[i].cd, min: 1, max: 30, step: 1, unit: 'днів' });
+      out.push({ key: 'city.b.' + type + '.cd.' + i, label: 'Повтор: рівень ' + (i + 1), short: b.name + ' · повтор рівня ' + (i + 1), type: 'int', def: b.bonus[i].cd, min: 1, max: 60, step: 1, unit: 'днів' });
     }
     out.push({ key: 'city.b.' + type + '.max', label: 'Максимум у місті', short: b.name + ' · максимум', type: 'int', def: b.max, min: 1, max: 20, step: 1 });
     return out;
@@ -2960,7 +2965,7 @@
     groups: [
       { title: 'Загальне', fields: [
         { key: 'city.markup', label: 'Кожна наступна копія дорожча на', short: 'Націнка за копію', type: 'int', def: 30, min: 0, max: 200, step: 5, unit: '%' },
-        { key: 'city.cap', label: 'Дохід міста за день — до', short: 'Ліміт доходу міста', hint: '% від Point, які людина заробила сама', type: 'int', def: 100, min: 10, max: 300, step: 10, unit: '%' },
+        { key: 'city.cap', label: 'Дохід міста — до', short: 'Ліміт доходу міста', hint: '% від балів, які людина заробила сама (40% — разом з експедицією ≈ 2000 за місяць при 1300 балах)', type: 'int', def: 40, min: 10, max: 300, step: 5, unit: '%' },
       ] },
       { title: 'Стадії міста', fields: [1, 2, 3].reduce(function (a, i) {
         a.push({ key: 'city.stage.' + i + '.dev', label: STAGES[i].icon + ' ' + STAGES[i].name + ': розвиток від', short: STAGES[i].name + ' · поріг', type: 'int', def: STAGES[i].dev, min: 10, max: 5000, step: 10 });

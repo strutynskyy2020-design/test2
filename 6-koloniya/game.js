@@ -350,7 +350,7 @@
     { id: 'emerald',  name: 'Смарагдова',  rarity: 'rare',      need: 'Рівень 4',                       test: function (s) { return s.level >= 4; } },
     { id: 'violet',   name: 'Аметистова',  rarity: 'epic',      need: 'Рівень 7',                       test: function (s) { return s.level >= 7; } },
     { id: 'gold',     name: 'Золота',      rarity: 'epic',      need: 'Рівень 10',                      test: function (s) { return s.level >= 10; } },
-    { id: 'fire',     name: 'Вогняна',     rarity: 'epic',      need: '200+ балів за одне нарахування', test: function (s) { return s.best >= 200; } },
+    { id: 'fire',     name: 'Вогняна',     rarity: 'epic',      need: '100+ балів за один день', test: function (s) { return s.best >= 100; } },
     { id: 'diamond',  name: 'Діамантова',  rarity: 'legendary', need: 'Увійти в топ-10 сезону',         test: function (s) { return s.elite; } },
     { id: 'champion', name: 'Чемпіонська', rarity: 'legendary', need: 'Команда долетіла до Сатурна',    test: function (s) { return s.saturn; } },
     { id: 'legend',   name: 'Легендарна',  rarity: 'mythic',    need: 'Топ-3 сезону',                   test: function (s) { return s.place > 0 && s.place <= 3; } },
@@ -720,17 +720,17 @@
     return { days: 0, hours: Math.floor(left / 60), text: Math.floor(left / 60) + 'г ' + (left % 60) + 'хв' };
   }
   const TIPS = [
-    'Серія з 5 змін ≥ 100% множить Point на 1,2',
-    'Норма дня — середнє всіх операторів. Цілься в 100%',
-    'Топ-10 сезону відкриває всі лоти аукціону',
+    'Перерви на аукціоні — щодня до 16:00',
+    'Збудуйте все місто до 20-го — і встигнете на аукціон',
+    'У кожної команди свій лот «Місяць без змін»',
     'Кожен ваш Point рухає корабель команди',
-    'Місто платить щодня, коли ваш результат ≥ 100%',
+    'Місто платить за кожен робочий день з балами',
   ];
   const TIPS_NY = [
     'З наступаючим! У вашій колекції — новорічна рамка',
-    'Святкова серія: 5 змін ≥ 100% — ×1,2 до Point',
+    'Святкові перерви — на аукціоні щодня до 16:00',
     'Новорічна ялинка вже продається в Місті',
-    'Зустріньте Новий рік у топ-10 — відкриються всі лоти',
+    'Зустріньте Новий рік у топ-10 сезону — діамантова рамка',
   ];
   function splash() {
     let shown = false;

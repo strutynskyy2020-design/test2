@@ -620,6 +620,13 @@ async def admin_update(user_id: str, request: Request):
         upd["approved"] = True
     if b.get("role") in ("admin", "user"):
         upd["role"] = "admin" if b["role"] == "admin" else "employee"
+    if "name" in b:   # ПІБ (як у таблиці Excel) — змінює адмін
+        nm = clean_name(b.get("name"))
+        if not 2 <= len(nm) <= 60:
+            return fail(400, "bad_name", "ПІБ — від 2 до 60 символів", field="name")
+        parts = nm.split(" ")
+        first, last = parts[0], " ".join(parts[1:])
+        upd.update({"name": nm, "first_name": first, "last_name": last, "avatar_initials": ((first[:1] + last[:1]) or nm[:2]).upper()})
     if not upd:
         return fail(400, "nothing", "Нічого змінювати")
     if u["id"] == r[0]["id"] and ("disabled" in upd or "role" in upd):
@@ -673,8 +680,8 @@ PRIZES = {
 }
 CFG_DEF = {
     "gifts.on": True, "gifts.min": 10, "gifts.day": 100, "gifts.month": 300, "gifts.team": False,
-    "city.cap": 100, "schedule.close": "18:30",
-    "auc.stepPct": 10, "auc.stepMin": 20, "auc.buyWeek": 1, "auc.buy.break10": 300, "auc.buy.break15": 420,
+    "city.cap": 40, "schedule.close": "18:30",
+    "auc.stepPct": 10, "auc.stepMin": 10, "auc.buyWeek": 1, "auc.buy.break10": 100, "auc.buy.break15": 140,
     "auc.accEff": 100, "auc.accDays": 5, "auc.elite": 10,
 }
 
@@ -1110,10 +1117,16 @@ def apply_act(data, uid, b, ctx):
         lot = next((l for l in auction.get("lots") or [] if l.get("id") == b.get("lot")), None)
         if not lot:
             return "Цей лот уже закрито"
-        close = str(cfgv(data, "schedule.close") or "18:30")
+        # У кожного лота свій час закриття (перерви — 16:00 того ж дня, лоти команд — 28-го о 16:00; адмін може посунути)
+        close = str(lot.get("closeTime") or "")
+        if not re.fullmatch(r"\d\d:\d\d", close):
+            close = str(cfgv(data, "schedule.close") or "18:30")
         if lot.get("closeDate", "") < ctx["today"] or (lot.get("closeDate") == ctx["today"] and ctx["hm"] >= close):
             return f"Лот закрився о {close}"
-        if lot.get("elite"):
+        if lot.get("team"):
+            if me.get("team") != lot.get("team"):
+                return "Цей лот — лише для іншої команди"
+        elif lot.get("elite"):
             if uid not in elite_ids(data, roster_ids):
                 return f"Елітні лоти — лише для топ-{cfgv(data, 'auc.elite')} сезону"
         elif not access_ok(data, uid):
