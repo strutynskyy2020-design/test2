@@ -29,6 +29,7 @@
   const PAGES = [
     { id: 'people', title: 'Люди і ролі', icon: 'users', sub: 'Видати керівника чи заступника, права' },
     { id: 'balances', title: 'Бали учасників', icon: 'coins', sub: 'Point кожного, бали сезону, перенесене зі старої версії' },
+    { id: 'stats', title: 'Статистика', icon: 'chart', sub: 'Хто куди заходить, куди йдуть Point, лайки й подяки міст' },
     { id: 'points' }, { id: 'auction' }, { id: 'city' }, { id: 'expedition' }, { id: 'prizes' }, { id: 'schedule' },
     { id: 'season' },
     { id: 'journal', title: 'Журнал', icon: 'edit', sub: 'Усі ручні зміни зі скасуванням' },
@@ -332,6 +333,167 @@
     const q = A.el.querySelector('[data-bq]');
     if (q) q.oninput = function () { A.bq = q.value; const box = A.el.querySelector('.ad-bal-list'); if (box) box.innerHTML = balListHtml(); };
   }
+  /* ---------- Статистика: заходи, витрати Point, лайки й подяки міст ----------
+     Спільний відділ — із сервера (Colony.cloud.stats, лише адмін). Демо — лише цей пристрій. */
+  const VIEW_NAMES = { home: 'Головна', expedition: 'Експедиція', city: 'Місто', auction: 'Аукціон', rating: 'Рейтинг', profile: 'Профіль',
+    activity: 'Активність', manager: 'Кабінет керівника', admin: 'Адмін', prizes: 'Призи' };
+  function viewName(id) { const v = C.views.find(function (x) { return x.id === id; }); return VIEW_NAMES[id] || (v && (v.title || v.tab)) || id; }
+  function dur(ms) {
+    const m = Math.round((ms || 0) / 60000);
+    if (m < 1) return ms > 0 ? '<1 хв' : '0 хв';
+    const h = Math.floor(m / 60);
+    return h ? h + ' г ' + (m % 60) + ' хв' : m + ' хв';
+  }
+  function sumObj(o) { let s = 0; Object.keys(o || {}).forEach(function (k) { s += Number(o[k]) || 0; }); return s; }
+  function topKey(o) { let best = null; Object.keys(o || {}).forEach(function (k) { if (!best || o[k] > o[best]) best = k; }); return best; }
+  function monthsBack(n) {
+    const out = [], s = C.state.season;
+    let y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7));
+    for (let i = 0; i < n; i++) { out.push(y + '-' + pad2(m)); m--; if (!m) { m = 12; y--; } }
+    return out;
+  }
+  function isOnline() { return !!(C.isDept && C.isDept() && C.cloud && C.cloud.stats); }
+  function teamNameOf(slot) { const t = slot ? C.TEAMS.find(function (x) { return x.id === slot; }) : null; return t ? t.name : ''; }
+  // Демо: лише цей пристрій (мої заходи, витрати всіх гравців демо, мої реакції й подяки)
+  function demoStats(month) {
+    const me = C.me();
+    const v = C.localVisits ? C.localVisits(month) : null;
+    const who = function (id) { const o = C.op(id) || { name: '—' }; return { uid: id, name: o.name, team: o.team, staff: !!o.staff }; };
+    const rx = C.city && C.city.myReacts ? C.city.myReacts() : {};
+    return {
+      month: month, demo: true,
+      visits: v ? [{ uid: 'me', name: me.name, team: me.team, views: v.views, ms: v.ms, sessions: v.sessions, last: v.last ? new Date(v.last).toISOString() : null }] : [],
+      spent: month === C.state.season ? C.OPERATORS.map(function (o) { const s = C.opState(o.id) || {}; return Object.assign(who(o.id), { spent: s.spent || {}, coins: s.coins || 0, pts: s.pts || 0 }); }) : [],
+      spentTotal: (C.state.seasons.find(function (s) { return s.season === month; }) || {}).spent || null,
+      reactions: Object.keys(rx).map(function (id) { return { from: who('me'), to: who(id), kind: rx[id] }; }),
+      thanks: C.thanksOf({ season: month }).map(function (t) { return { from: who(t.from), to: who(t.to), amount: t.amount, date: t.date }; }),
+    };
+  }
+  function loadStats() {
+    const s = A.st;
+    s.err = '';
+    if (!isOnline()) { s.data = demoStats(s.month); s.for = s.month; return; }
+    s.loading = true;
+    const month = s.month;
+    C.cloud.stats(month).then(function (d) {
+      if (s.month !== month) return;
+      s.data = d; s.for = month; s.loading = false;
+      if (A.vis && A.page === 'stats') rerender();
+    }).catch(function (e) {
+      s.loading = false; s.err = e && e.message ? e.message : 'Не вдалося завантажити';
+      if (A.vis && A.page === 'stats') rerender();
+    });
+  }
+  function barRow(label, val, max, right) {
+    const w = max > 0 ? Math.max(2, Math.round(val / max * 100)) : 0;
+    return '<div class="ad-bar"><div class="ad-bar-top"><span>' + esc(label) + '</span><b>' + right + '</b></div><div class="ad-bar-track"><i style="width:' + w + '%"></i></div></div>';
+  }
+  function personHead(p, extra) {
+    const t = teamNameOf(p.team);
+    return '<div class="ad-st-who"><b>' + esc(p.name) + (p.staff ? ' <small class="ad-me-tag">керівник</small>' : '') + '</b><small>' + esc([t, extra].filter(Boolean).join(' · ')) + '</small></div>';
+  }
+  function statsVisitsHtml(d) {
+    const rows = (d.visits || []).map(function (r) { return Object.assign({}, r, { total: sumObj(r.views), time: sumObj(r.ms) }); })
+      .sort(function (a, b) { return b.total - a.total || b.time - a.time; });
+    if (!rows.length) return '<div class="k-card ad-st-empty">Цього місяця заходів ще немає' + (d.demo ? ' (у демо рахується лише цей пристрій)' : '') + '.</div>';
+    const per = {}, perMs = {};
+    rows.forEach(function (r) { Object.keys(r.views || {}).forEach(function (k) { per[k] = (per[k] || 0) + r.views[k]; }); Object.keys(r.ms || {}).forEach(function (k) { perMs[k] = (perMs[k] || 0) + r.ms[k]; }); });
+    const keys = Object.keys(per).sort(function (a, b) { return per[b] - per[a]; });
+    const maxV = keys.length ? per[keys[0]] : 0;
+    const sessions = rows.reduce(function (a, r) { return a + (r.sessions || 0); }, 0);
+    const time = rows.reduce(function (a, r) { return a + r.time; }, 0);
+    return '<div class="k-card ad-econ"><div class="ad-stats">' +
+        stat('Людей заходило', String(rows.length), d.demo ? 'лише цей пристрій' : 'цього місяця') +
+        stat('Сесій', V.fmt(sessions), 'відкриттів гри') +
+        stat('Заходів у розділи', V.fmt(sumObj(per)), 'переходів') +
+        stat('Час у грі', dur(time), rows.length ? '≈ ' + dur(time / rows.length) + ' на людину' : '') +
+      '</div></div>' +
+      '<div class="k-card ad-st-card"><h3 class="ad-st-h">Куди заходять</h3>' +
+        keys.map(function (k) { return barRow(viewName(k), per[k], maxV, V.fmt(per[k]) + ' · ' + dur(perMs[k])); }).join('') + '</div>' +
+      '<div class="k-card ad-st-card"><h3 class="ad-st-h">Хто заходить</h3><div class="ad-st-list">' +
+        rows.map(function (r) {
+          const fav = topKey(r.views);
+          const last = r.last ? new Date(r.last) : null;
+          return '<div class="ad-st-row">' + personHead(r, last ? 'був(ла) ' + last.toLocaleString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '') +
+            '<div class="ad-st-num"><b>' + V.fmt(r.total) + '</b><small>' + V.fmt(r.sessions || 0) + ' ' + pl(r.sessions || 0, 'сесія', 'сесії', 'сесій') + ' · ' + dur(r.time) + '</small></div>' +
+            (fav ? '<div class="ad-st-chips">' + Object.keys(r.views).sort(function (a, b) { return r.views[b] - r.views[a]; }).slice(0, 4).map(function (k) {
+              return '<span class="ad-st-chip' + (k === fav ? ' is-top' : '') + '">' + esc(viewName(k)) + ' ' + r.views[k] + '</span>';
+            }).join('') + '</div>' : '') + '</div>';
+        }).join('') + '</div></div>';
+  }
+  function statsSpendHtml(d) {
+    const cats = C.SPEND_CATS || {};
+    const rows = (d.spent || []).map(function (r) { return Object.assign({}, r, { total: sumObj(r.spent) }); });
+    let tot = {};
+    if (rows.length) rows.forEach(function (r) { Object.keys(r.spent || {}).forEach(function (k) { tot[k] = (tot[k] || 0) + r.spent[k]; }); });
+    else if (d.spentTotal) tot = d.spentTotal;
+    const all = sumObj(tot);
+    if (!all) return '<div class="k-card ad-st-empty">' + (rows.length || d.month === C.state.season ? 'Цього місяця Point ще ніхто не витрачав.' : 'Немає даних за цей місяць.') + '</div>';
+    const keys = Object.keys(tot).sort(function (a, b) { return tot[b] - tot[a]; });
+    const balance = rows.reduce(function (a, r) { return a + (r.coins || 0); }, 0);
+    const spenders = rows.filter(function (r) { return r.total > 0; }).sort(function (a, b) { return b.total - a.total; });
+    return '<div class="k-card ad-econ"><div class="ad-stats">' +
+        stat('Витрачено', V.fmt(all), 'Point за місяць') +
+        stat('Найбільше', esc(cats[keys[0]] || keys[0]), V.fmt(tot[keys[0]]) + ' Point · ' + Math.round(tot[keys[0]] / all * 100) + '%') +
+        (rows.length ? stat('Витрачали', String(spenders.length), 'з ' + rows.length + ' гравців') + stat('Лишилось на балансах', V.fmt(balance), 'Point зараз') : '') +
+      '</div></div>' +
+      '<div class="k-card ad-st-card"><h3 class="ad-st-h">Куди йдуть Point</h3>' +
+        keys.map(function (k) { return barRow(cats[k] || k, tot[k], tot[keys[0]], V.fmt(tot[k]) + ' · ' + Math.round(tot[k] / all * 100) + '%'); }).join('') + '</div>' +
+      (spenders.length ? '<div class="k-card ad-st-card"><h3 class="ad-st-h">Хто скільки витратив</h3><div class="ad-st-list">' +
+        spenders.map(function (r) {
+          return '<div class="ad-st-row">' + personHead(r, 'на балансі ' + V.fmt(r.coins || 0)) +
+            '<div class="ad-st-num"><b>' + V.fmt(r.total) + '</b><small>Point</small></div>' +
+            '<div class="ad-st-chips">' + Object.keys(r.spent).filter(function (k) { return r.spent[k] > 0; }).sort(function (a, b) { return r.spent[b] - r.spent[a]; }).map(function (k) {
+              return '<span class="ad-st-chip">' + esc(cats[k] || k) + ' ' + V.fmt(r.spent[k]) + '</span>';
+            }).join('') + '</div></div>';
+        }).join('') + '</div></div>' : '');
+  }
+  function statsLikesHtml(d) {
+    const by = {};
+    const get = function (p) { return by[p.uid] || (by[p.uid] = { p: p, like: [], dislike: [], thanks: [] }); };
+    (d.reactions || []).forEach(function (x) { if (x.kind === 'like' || x.kind === 'dislike') get(x.to)[x.kind].push(x.from); });
+    (d.thanks || []).forEach(function (x) { get(x.to).thanks.push(x); });
+    const list = Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, b) { return (b.like.length - b.dislike.length) - (a.like.length - a.dislike.length) || b.thanks.length - a.thanks.length; });
+    if (!list.length) return '<div class="k-card ad-st-empty">Цього місяця ще ніхто не ставив 👍 / 👎 і не дякував за місто.</div>';
+    const names = function (arr) { return arr.map(function (p) { return esc(p.name); }).join(', '); };
+    const nl = (d.reactions || []).filter(function (x) { return x.kind === 'like'; }).length, nd = (d.reactions || []).length - nl;
+    return '<div class="k-card ad-econ"><div class="ad-stats">' +
+        stat('👍 Лайків', V.fmt(nl), 'за місяць') + stat('👎 Дизлайків', V.fmt(nd), 'за місяць') +
+        stat('🙏 Подяк', V.fmt((d.thanks || []).length), V.fmt(sumObj((d.thanks || []).map(function (t) { return t.amount || 0; }))) + ' Point') +
+        stat('Міст оцінили', String(list.length), 'гравців') +
+      '</div><p class="ad-hint">Гравці бачать лише кількість. Хто саме поставив 👍 чи 👎 — бачите тільки ви.' + (d.demo ? ' У демо — лише реакції з цього пристрою.' : '') + '</p></div>' +
+      '<div class="ad-st-list">' + list.map(function (x) {
+        return '<div class="k-card ad-st-like">' + personHead(x.p, '') +
+          '<div class="ad-st-rx"><span>👍 ' + x.like.length + '</span><span>👎 ' + x.dislike.length + '</span><span>🙏 ' + x.thanks.length + '</span></div>' +
+          (x.like.length ? '<p><b>👍</b> ' + names(x.like) + '</p>' : '') +
+          (x.dislike.length ? '<p><b>👎</b> ' + names(x.dislike) + '</p>' : '') +
+          (x.thanks.length ? '<p><b>🙏</b> ' + x.thanks.map(function (t) { return esc(t.from.name) + ' (' + esc(String(t.date || '').slice(8) + '.' + String(t.date || '').slice(5, 7)) + ')'; }).join(', ') + '</p>' : '') +
+        '</div>';
+      }).join('') + '</div>';
+  }
+  function renderStats() {
+    if (!A.st) A.st = { month: C.state.season, tab: 'visits', data: null, for: null, loading: false, err: '' };
+    const s = A.st;
+    if (s.for !== s.month && !s.loading) loadStats();
+    const chip = function (attr, v, label, on) { return '<button class="k-filter" type="button" ' + attr + '="' + v + '" aria-pressed="' + on + '">' + esc(label) + '</button>'; };
+    const d = s.data && s.for === s.month ? s.data : null;
+    let body;
+    if (s.err) body = '<div class="k-card ad-st-empty">⚠️ ' + esc(s.err) + ' <button class="k-btn k-btn-soft k-btn-sm" type="button" data-st-reload>Ще раз</button></div>';
+    else if (!d) body = '<div class="k-card ad-st-empty"><span class="cl-spin" aria-hidden="true"></span> Завантаження…</div>';
+    else body = s.tab === 'spend' ? statsSpendHtml(d) : s.tab === 'likes' ? statsLikesHtml(d) : statsVisitsHtml(d);
+    A.el.innerHTML = backHtml('Статистика', 'Адмін відділу') +
+      '<div class="k-section"><div class="k-filters">' + monthsBack(3).map(function (m) { return chip('data-st-month', m, C.seasonName(m + '-01'), s.month === m); }).join('') + '</div>' +
+        '<div class="k-filters ad-st-tabs">' + chip('data-st-tab', 'visits', 'Заходи', s.tab === 'visits') + chip('data-st-tab', 'spend', 'Витрати Point', s.tab === 'spend') +
+          chip('data-st-tab', 'likes', 'Лайки й подяки', s.tab === 'likes') + '</div>' +
+        body +
+        (isOnline() ? '<button class="k-link ad-st-refresh" type="button" data-st-reload>' + I('refresh', 15) + ' Оновити</button>' : '') +
+      '</div>';
+    A.el.querySelectorAll('[data-st-tab]').forEach(function (b) { b.onclick = function () { s.tab = b.dataset.stTab; haptic(5); rerender(); }; });
+    A.el.querySelectorAll('[data-st-month]').forEach(function (b) { b.onclick = function () { if (s.month === b.dataset.stMonth) return; s.month = b.dataset.stMonth; s.data = null; s.for = null; haptic(5); rerender(); }; });
+    A.el.querySelectorAll('[data-st-reload]').forEach(function (b) { b.onclick = function () { s.for = null; s.data = null; haptic(5); rerender(); }; });
+  }
+
   function openRole(id) {
     const op = C.op(id);
     if (!op) return;
@@ -406,6 +568,7 @@
     if (p === 'home') renderHome();
     else if (p === 'people') renderPeople();
     else if (p === 'balances') renderBalances();
+    else if (p === 'stats') renderStats();
     else if (p === 'journal') renderJournal();
     else renderSection(p);
     if (A.keepScroll) { window.scrollTo(0, y); A.keepScroll = false; }

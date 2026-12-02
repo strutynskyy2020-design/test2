@@ -2248,8 +2248,21 @@
     function els(idx) {
       return { b: document.getElementById('cts-b' + idx), o: document.getElementById('cts-o' + idx) };
     }
+    // Чуже місто: лише статична картинка (без анімації, кнопок ділянок і туману-кнопки).
+    // id у SVG — з префіксом gv-, щоб не перетиналися з моїм містом на тій самій сторінці
+    function snapshot(host, o) {
+      if (!host) return;
+      const stage = clamp(o.stage, 0, 3);
+      const vw = viewOf(stage);
+      const m = { stage: stage, time: o.time, plots: o.plots, placing: false, lots: LOTS, trees: TREES, lamps: LAMPS };
+      const objs = objectsOf(m, vw);
+      const ar = n1(vw.h / vw.w * 10000) / 100;
+      const html = '<div class="ct-scene ct-scene-guest" data-stage="' + stage + '" data-time="' + o.time + '"><div class="ct-view"><div class="ct-vsz" style="padding-bottom:' + ar + '%"></div>' +
+        '<div class="ct-box" style="--ct-ar:' + ar + '"><div class="ct-l">' + staticSVG(m, vw, objs) + '</div><div class="ct-l">' + occSVG(m, vw, objs) + '</div></div></div></div>';
+      host.innerHTML = html.replace(/\bid="/g, 'id="gv-').replace(/url\(#/g, 'url(#gv-').replace(/href="#/g, 'href="#gv-');
+    }
     return {
-      update: update, stop: lifeStop, kick: lifeKick, zoom: zoom, els: els, lots: LOTS, views: VIEWS,
+      update: update, stop: lifeStop, kick: lifeKick, zoom: zoom, els: els, lots: LOTS, views: VIEWS, snapshot: snapshot,
       // для перевірок
       _debug: function () { return { lots: LOTS, streets: STREETS, trees: TREES.length, lamps: LAMPS.length, rb: RB, items: life.items.length, run: life.run, riverY: riverY, park: PARK, sq: SQ }; },
     };
@@ -2266,6 +2279,7 @@
         '<div class="ct-cta" data-r="cta"></div>' +
       '</div>' +
       '<div data-r="bonus"></div>' +
+      '<div data-r="peers"></div>' +
     '</div>';
   }
   function render() {
@@ -2281,6 +2295,7 @@
     SCENE.update(q('[data-r="scene"]'), { stage: sceneStage(info), time: t, plots: st.plots, placing: !!placing });
     setHTML(q('[data-r="cta"]'), placing ? '' : ctaHTML());
     setHTML(q('[data-r="bonus"]'), bonusCardHTML());
+    setHTML(q('[data-r="peers"]'), peersCardHTML());
     playIncomePops();
   }
   // Стадія для камери: не менша за район, де вже стоїть будівля (старі збереження)
@@ -2505,6 +2520,7 @@
     if (st.everUnlocked.indexOf(type) < 0) st.everUnlocked.push(type);
     placing = null;
     const up = checkStage();
+    checkFull();
     save();
     render();
     spendFx(idx, cost, 'ct-pop');
@@ -2524,6 +2540,7 @@
     st.plots[idx] = p;
     placing = null;
     const up = checkStage();
+    checkFull();
     save();
     render();
     spendFx(idx, 0, 'ct-pop');
@@ -2540,6 +2557,7 @@
     p.l++;
     p.spent = spentOf(p) + cost;
     const up = checkStage();
+    checkFull();
     save();
     render();
     spendFx(idx, cost, 'ct-upg');
@@ -2825,6 +2843,195 @@
     else if (ds.act === 'wallet') { if (C.openWallet) C.openWallet(); }
     else if (ds.act === 'place-cancel') cancelPlacing();
     else if (ds.act === 'zoom') { haptic(6); SCENE.zoom(t.closest('.ct-scene')); }
+    else if (ds.act === 'peers') { haptic(6); openPeers(); }
+  }
+
+  /* ==========================================================
+     МІСТА КОЛЕГ: переглянути, 👍 / 👎 (анонімно — хто поставив, бачить лише адмін), 🙏 подяка (city.thanks Point)
+     Спільний відділ: міста й лайки — із сервера (Colony.cloud.cities / react); подяка — Colony.thankCity (перевіряє сервер).
+     Демо: міста колег генеруються з їхніх балів сезону; мої реакції — у стані модуля (st.reacts).
+     ========================================================== */
+  function peersCardHTML() {
+    return '<button type="button" class="k-card ct-peers-card" data-act="peers"><span class="ct-peers-ico" aria-hidden="true">👀</span>' +
+      '<span class="ct-peers-txt"><b>Міста колег</b><small>Подивитися, поставити 👍 чи 👎 і подякувати</small></span>' + I('chevronR', 18) + '</button>';
+  }
+  function deptOn() { return !!(C.isDept && C.isDept() && C.cloud && C.cloud.cities); }
+  function myReacts() {
+    const season = C.state.season;
+    if (!st.reacts || st.reacts.season !== season || !st.reacts.map) st.reacts = { season: season, map: {} };
+    return st.reacts.map;
+  }
+  // [['house', 2], null, …] або [{ t, l }, …] → 48 ділянок
+  function plotsOf(arr) {
+    const plots = new Array(PLOTS).fill(null);
+    (Array.isArray(arr) ? arr : []).slice(0, PLOTS).forEach(function (p, i) {
+      const t = Array.isArray(p) ? p[0] : p && p.t, l = Array.isArray(p) ? p[1] : p && p.l;
+      if (t && B[t]) plots[i] = { t: t, l: clamp(Math.round(num(l, 1)), 1, levels(t)) };
+    });
+    return plots;
+  }
+  // Демо: місто колеги — з його балів сезону (детерміновано, щоб не мінялося між відкриттями)
+  function demoCity(o) {
+    const season = C.state.season;
+    const r = V.rng('peer-' + season + '-' + o.id);
+    const s = C.opState(o.id) || {};
+    const passed = C.passed(o.team);
+    const n = clamp(Math.round((s.pts || 0) / 45 + r() * 5), 2, 30);
+    const plots = new Array(PLOTS).fill(null);
+    plots[0] = { t: 'house', l: 1 };
+    const pool = ORDER.filter(function (t) { const b = B[t]; const cp = unlockCp(t); return !b.gift && inSeason(b) && (!cp || passed.indexOf(cp.id) >= 0); });
+    let k = 1;
+    for (let i = 0; i < n * 4 && k <= n && pool.length; i++) {
+      const t = pool[Math.floor(r() * pool.length)];
+      if ((B[t].needStage && k < 24) || countType(plots, t) >= B[t].max) continue;
+      plots[k++] = { t: t, l: 1 + Math.floor(r() * levels(t)) };
+    }
+    return { name: NAME_IDEAS[Math.floor(r() * NAME_IDEAS.length)], plots: plots, best: 0 };
+  }
+  function demoPeers() {
+    const season = C.state.season, map = myReacts();
+    return C.OPERATORS.filter(function (o) { return !o.isMe && !o.gone; }).map(function (o) {
+      const r = V.rng('peer-r-' + season + '-' + o.id);
+      const mine = map[o.id] || null;
+      return { id: o.id, city: demoCity(o), likes: Math.floor(r() * 9) + (mine === 'like' ? 1 : 0), dislikes: Math.floor(r() * 3) + (mine === 'dislike' ? 1 : 0), mine: mine,
+        thanks: C.thanksOf({ to: o.id, season: season }).length, thankedToday: C.thanksOf({ from: 'me', to: o.id, date: C.today() }).length > 0 };
+    });
+  }
+  function peerView(x) {
+    const op = C.op(x.id);
+    if (!op || x.id === 'me' || op.phantom) return null;
+    const c = x.city;
+    const plots = c ? plotsOf(c.plots) : plotsOf([['house', 1]]);
+    const info = cityInfo(plots, c ? num(c.best, 0) : 0);
+    let stage = info.stage;
+    plots.forEach(function (p, i) { if (p) stage = Math.max(stage, Math.floor(i / 12)); });
+    return { id: x.id, op: op, fresh: !c, name: c && c.name ? c.name : 'Затишне', plots: plots, info: info, stage: clamp(stage, 0, STAGES.length - 1),
+      likes: x.likes || 0, dislikes: x.dislikes || 0, mine: x.mine || null, thanks: x.thanks || 0, thankedToday: !!x.thankedToday };
+  }
+  let peers = null;   // { at, thanks, left, list }
+  async function loadPeers() {
+    let raw;
+    if (deptOn()) { const r = await C.cloud.cities(); raw = { thanks: r.thanks, left: r.thanksLeft, list: r.list }; }
+    else raw = { thanks: C.thanksAmount(), left: Math.max(0, C.THANKS_DAY - C.thanksOf({ from: 'me', date: C.today() }).length), list: demoPeers() };
+    peers = { at: Date.now(), thanks: raw.thanks, left: raw.left, list: raw.list.map(peerView).filter(Boolean) };
+    return peers;
+  }
+  function peerRowHTML(p, showTeam) {
+    const s = STAGES[p.info.stage];
+    return '<button type="button" class="ct-peer" data-peer="' + esc(p.id) + '">' + C.art.framed(p.op, 42) +
+      '<span class="ct-peer-main"><b>' + esc(p.op.name) + '</b>' +
+        '<small>' + s.icon + ' «' + esc(p.name) + '» · ' + (p.fresh ? 'ще не будував(ла)' : p.info.count + ' ' + plural(p.info.count, 'будівля', 'будівлі', 'будівель')) +
+        (showTeam ? ' · ' + esc(C.team(p.op.team).name) : '') + '</small></span>' +
+      '<span class="ct-peer-rx"><span>👍 ' + p.likes + '</span><span>👎 ' + p.dislikes + '</span>' + (p.thanks ? '<span>🙏 ' + p.thanks + '</span>' : '') + '</span></button>';
+  }
+  function openPeers() {
+    const m = V.modal({ title: 'Міста колег', body: '<div class="ct-peers"><div class="ct-peers-wait"><span class="cl-spin" aria-hidden="true"></span>Завантажуємо міста…</div></div>', actions: [], wide: true });
+    const host = m.el.querySelector('.ct-peers');
+    const f = { all: false };
+    function draw() {
+      const list = peers.list.filter(function (p) { return f.all || p.op.team === C.MY_TEAM; })
+        .sort(function (a, b) { return (b.likes - b.dislikes) - (a.likes - a.dislikes) || b.info.dev - a.info.dev || a.op.name.localeCompare(b.op.name, 'uk'); });
+      host.innerHTML =
+        '<div class="k-filters ct-peers-f"><button class="k-filter" type="button" data-pf="team" aria-pressed="' + !f.all + '">Моя команда</button>' +
+          '<button class="k-filter" type="button" data-pf="all" aria-pressed="' + f.all + '">Усі</button></div>' +
+        (list.length ? '<div class="ct-peers-list">' + list.map(function (p) { return peerRowHTML(p, f.all); }).join('') + '</div>'
+          : '<div class="k-empty">Тут поки нікого немає</div>') +
+        '<p class="ct-peers-note">👍 і 👎 анонімні. Подяка — ' + P(peers.thanks) + ' з вашого балансу власнику міста.</p>';
+      host.querySelectorAll('[data-pf]').forEach(function (b) { b.onclick = function () { f.all = b.dataset.pf === 'all'; haptic(5); draw(); }; });
+      host.querySelectorAll('[data-peer]').forEach(function (b) { b.onclick = function () { haptic(6); openPeer(b.dataset.peer, draw); }; });
+    }
+    loadPeers().then(draw).catch(function (e) {
+      host.innerHTML = '<div class="k-empty">Не вдалося завантажити міста' + (e && e.message ? ': ' + esc(e.message) : '') + '</div>';
+    });
+  }
+  function openPeer(id, onChange) {
+    const p = peers && peers.list.find(function (x) { return x.id === id; });
+    if (!p) return;
+    const m = V.modal({ title: '«' + p.name + '»', body: '<div class="ct-guest"></div>', actions: [], wide: true });
+    const host = m.el.querySelector('.ct-guest');
+    let busy = false;
+    function thankBlock() {
+      if (!peers.thanks) return 'Подяки вимкнено';
+      if (C.isPhantom && C.isPhantom()) return 'Подякувати можуть гравці відділу';
+      if (p.thankedToday) return 'Сьогодні ви вже дякували';
+      if (peers.left <= 0) return 'Сьогодні подяк більше немає';
+      if (C.available('me') < peers.thanks) return 'Потрібно ' + P(peers.thanks);
+      return '';
+    }
+    function draw() {
+      const s = STAGES[p.info.stage];
+      const tb = thankBlock();
+      host.innerHTML =
+        '<div class="ct-guest-head">' + C.art.framed(p.op, 46) +
+          '<div class="ct-guest-who"><b>' + esc(p.op.name) + '</b><small>' + esc(C.team(p.op.team).name) + ' · ' + s.icon + ' ' + esc(s.name) + '</small></div></div>' +
+        '<div class="ct-guest-map" data-r="gscene"></div>' +
+        (p.fresh ? '<p class="ct-guest-fresh">Цього місяця ще не будував(ла) — місто тільки починається.</p>' : '') +
+        '<div class="ct-guest-stats"><div><b>' + p.info.count + '</b><span>' + plural(p.info.count, 'будівля', 'будівлі', 'будівель') + '</span></div>' +
+          '<div><b>+' + fmt(p.info.income) + '</b><span>Point/день</span></div><div><b>' + fmt(p.info.dev) + '</b><span>розвиток</span></div></div>' +
+        '<div class="ct-guest-rx">' +
+          '<button type="button" class="ct-rx' + (p.mine === 'like' ? ' is-on' : '') + '" data-rx="like" aria-pressed="' + (p.mine === 'like') + '" aria-label="Подобається">👍<b>' + p.likes + '</b></button>' +
+          '<button type="button" class="ct-rx is-down' + (p.mine === 'dislike' ? ' is-on' : '') + '" data-rx="dislike" aria-pressed="' + (p.mine === 'dislike') + '" aria-label="Не подобається">👎<b>' + p.dislikes + '</b></button>' +
+          '<button type="button" class="k-btn k-btn-primary ct-thank" data-thank' + (tb ? ' disabled title="' + esc(tb) + '"' : '') + '>🙏 ' +
+            (p.thankedToday ? 'Подякували' : 'Подякувати · ' + P(peers.thanks)) + '</button>' +
+        '</div>' +
+        (tb && !p.thankedToday ? '<p class="ct-guest-why">' + esc(tb) + '</p>' : '') +
+        '<p class="ct-guest-note">👍 і 👎 анонімні — хто поставив, бачить лише адмін. Подяка — ' + P(peers.thanks) + ' з вашого балансу власнику міста (одній людині — раз на день)' +
+          (p.thanks ? '. Подяк цього місяця: ' + p.thanks : '') + '.</p>';
+      SCENE.snapshot(host.querySelector('[data-r="gscene"]'), { stage: p.stage, time: timeOfDay(), plots: p.plots });
+      host.querySelectorAll('[data-rx]').forEach(function (b) { b.onclick = function () { setReact(b.dataset.rx); }; });
+      const tbtn = host.querySelector('[data-thank]');
+      if (tbtn) tbtn.onclick = doThank;
+    }
+    async function setReact(kind) {
+      if (busy) return;
+      const next = p.mine === kind ? null : kind;
+      const prev = { mine: p.mine, likes: p.likes, dislikes: p.dislikes };
+      if (p.mine === 'like') p.likes--;
+      if (p.mine === 'dislike') p.dislikes--;
+      if (next === 'like') p.likes++;
+      if (next === 'dislike') p.dislikes++;
+      p.mine = next;
+      haptic(8);
+      draw();
+      if (deptOn()) {
+        busy = true;
+        try { const r = await C.cloud.react(p.id, next || 'none'); p.likes = r.likes; p.dislikes = r.dislikes; p.mine = r.mine || null; }
+        catch (e) { Object.assign(p, prev); V.toast('⚠️ ' + esc(e && e.message ? e.message : 'Не вдалося'), 'danger', 3500); }
+        busy = false;
+        draw();
+      } else {
+        const map = myReacts();
+        if (next) map[p.id] = next; else delete map[p.id];
+        save();
+      }
+      if (onChange) onChange();
+    }
+    function doThank() {
+      const r = C.thankCity(p.id);
+      if (!r.ok) { V.toast(esc(r.error), 'danger', 3500); return; }
+      p.thanks++; p.thankedToday = true; peers.left = Math.max(0, peers.left - 1);
+      haptic([10, 30, 10]);
+      V.toast('🙏 Подяку надіслано: ' + esc(p.op.short) + ' отримає ' + P(r.amount), 'success');
+      draw();
+      if (onChange) onChange();
+    }
+    draw();
+  }
+
+  // Усе місто збудовано (усі будівлі каталогу на максимумі) — один раз за сезон у стрічку активності
+  function isFull() {
+    return ORDER.every(function (t) {
+      const b = B[t];
+      if (b.gift || b.legacy || !inSeason(b)) return true;
+      const list = st.plots.filter(function (p) { return p && p.t === t; });
+      return list.length >= b.max && list.every(function (p) { return p.l >= levels(t); });
+    });
+  }
+  function checkFull() {
+    if (!st || st.fullDone || !isFull()) return;
+    st.fullDone = true;
+    C.addFeed('🏆', C.me().short + ': місто «' + st.name + '» збудовано повністю', { team: C.MY_TEAM, kind: 'city', opId: 'me', act: 'Усе місто «' + st.name + '» збудовано' });
+    V.toast('🏆 Усе місто збудовано! Далі — аукціон', 'success', 4200);
   }
 
   /* ==========================================================
@@ -2965,6 +3172,7 @@
     groups: [
       { title: 'Загальне', fields: [
         { key: 'city.markup', label: 'Кожна наступна копія дорожча на', short: 'Націнка за копію', type: 'int', def: 30, min: 0, max: 200, step: 5, unit: '%' },
+        { key: 'city.thanks', label: 'Подяка за місто', short: 'Подяка за місто', hint: 'Point з балансу того, хто дякує, — власнику міста; 0 — вимкнено', type: 'int', def: 20, min: 0, max: 200, step: 5, unit: 'Point' },
         { key: 'city.cap', label: 'Дохід міста — до', short: 'Ліміт доходу міста', hint: '% від балів, які людина заробила сама (40% — разом з експедицією ≈ 2000 за місяць при 1300 балах)', type: 'int', def: 40, min: 10, max: 300, step: 5, unit: '%' },
       ] },
       { title: 'Стадії міста', fields: [1, 2, 3].reduce(function (a, i) {
@@ -3064,6 +3272,9 @@
     // SVG-ілюстрація будівлі (ctx — унікальна мітка місця, щоб id градієнтів не повторювались)
     art: function (type, lvl, ctx) { return B[type] ? ART(type, lvl || 1, ctx || 'ext') : ''; },
     types: function () { return Object.keys(B); },
+    infoOf: function (plots, best) { const i = cityInfo(plotsOf(plots), best || 0); return { income: i.income, stage: i.stage, stageName: STAGES[i.stage].name, dev: i.dev, buildings: i.count }; },
+    myReacts: function () { return st ? Object.assign({}, myReacts()) : {}; },
+    openPeers: function () { openPeers(); },
     // для перевірок: геометрія сцени (ділянки, вулиці, кількість рухомих)
     scene: function () { return SCENE._debug(); },
   };

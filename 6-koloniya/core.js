@@ -259,6 +259,7 @@
     if (!st.roster.moved || typeof st.roster.moved !== 'object') st.roster.moved = {}; // { opId: teamId }
     if (!Array.isArray(st.roster.absent)) st.roster.absent = [];             // [{ id, opId, from, to, kind }]
     if (!Array.isArray(st.gifts)) st.gifts = [];                             // [{ id, from, to, amount, note, date }]
+    if (!Array.isArray(st.thanks)) st.thanks = [];                           // подяки за місто: [{ id, from, to, amount, date }]
     if (!st.manual || typeof st.manual !== 'object') st.manual = {};         // { season: { opId: сума ручних змін } }
     if (!Array.isArray(st.notices)) st.notices = [];                         // повідомлення для «мене» (тости)
     if (!Array.isArray(st.inbox)) st.inbox = [];                             // особисті сповіщення «мені» (дзвіночок)
@@ -926,11 +927,24 @@
     if (n > 0) S.ops[id].earned = (S.ops[id].earned || 0) + n;
     save(); emit('coins', { opId: id, delta: n, reason: reason }); emit('change');
   }
+  // Куди витрачено Point цього місяця: city / auction / buy / gift / thanks / other (сервер рахує те саме)
+  const SPEND_CATS = { city: 'Місто', auction: 'Аукціон', buy: 'Купити зараз', gift: 'Подарунки', thanks: 'Подяки за місто', other: 'Інше' };
+  function spendCat(reason) {
+    const r = String(reason || '');
+    return /^Місто/.test(r) ? 'city' : /^Купити зараз/.test(r) ? 'buy' : /^Аукціон/.test(r) ? 'auction' : 'other';
+  }
+  function addSpent(id, cat, n) {
+    const st = S.ops[id];
+    if (!st || !(n > 0)) return;
+    if (!st.spent || typeof st.spent !== 'object') st.spent = {};
+    st.spent[cat] = (st.spent[cat] || 0) + n;
+  }
   // Списати монети. false — якщо недостатньо доступних (з урахуванням резерву).
   function spendCoins(id, n, reason) {
     if (available(id) < n) return false;
     if (opHook && id === 'me') opHook('spend', { amount: n, reason: reason || '' });
     S.ops[id].coins -= n;
+    addSpent(id, spendCat(reason), n);
     save(); emit('coins', { opId: id, delta: -n, reason: reason }); emit('change');
     return true;
   }
@@ -941,6 +955,61 @@
     if (opHook) opHook('income', { date: date, amount: n });
     addCoins('me', n, 'Дохід міста');
   }
+
+  /* ---------- Статистика заходів ----------
+     app.js кличе trackView(id) при кожному переході між розділами. Рахуємо заходи й час (поки вкладка видима,
+     не більше 10 хв за раз). Спільний відділ: cloud.js раз на хвилину забирає takeVisits() і шле на сервер.
+     Демо: усе складається в S.personal.visits[місяць] (адмін бачить лише цей пристрій). */
+  const VIS = { cur: null, t0: 0, hiddenAt: 0, buf: { v: {}, ms: {}, s: 0 } };
+  function visFlush() {
+    if (VIS.cur && VIS.t0) {
+      const d = Math.min(Date.now() - VIS.t0, 10 * 60000);
+      if (d > 500) VIS.buf.ms[VIS.cur] = (VIS.buf.ms[VIS.cur] || 0) + d;
+    }
+    VIS.t0 = VIS.cur && !document.hidden ? Date.now() : 0;
+  }
+  function trackView(id) {
+    if (!id || id === VIS.cur) return;
+    visFlush();
+    if (!VIS.cur) VIS.buf.s += 1;          // перший розділ після запуску — нова сесія
+    VIS.cur = id;
+    VIS.t0 = document.hidden ? 0 : Date.now();
+    VIS.buf.v[id] = (VIS.buf.v[id] || 0) + 1;
+    if (!DEPT) visKeepLocal();
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { visFlush(); VIS.t0 = 0; VIS.hiddenAt = Date.now(); if (!DEPT) visKeepLocal(); return; }
+    if (VIS.hiddenAt && Date.now() - VIS.hiddenAt > 30 * 60000 && VIS.cur) { VIS.buf.s += 1; VIS.buf.v[VIS.cur] = (VIS.buf.v[VIS.cur] || 0) + 1; }
+    VIS.hiddenAt = 0;
+    VIS.t0 = VIS.cur ? Date.now() : 0;
+  });
+  function takeVisits() {
+    visFlush();
+    const b = VIS.buf;
+    VIS.buf = { v: {}, ms: {}, s: 0 };
+    return b;
+  }
+  // Повернути назад, якщо відправити не вдалося
+  function putBackVisits(b) {
+    if (!b) return;
+    ['v', 'ms'].forEach(function (k) { Object.keys(b[k] || {}).forEach(function (id) { VIS.buf[k][id] = (VIS.buf[k][id] || 0) + b[k][id]; }); });
+    VIS.buf.s += b.s || 0;
+  }
+  function visKeepLocal() {
+    if (!S) return;
+    const b = takeVisits();
+    const m = monthKey(todayReal());
+    const p = S.personal || (S.personal = {});
+    const box = p.visits && typeof p.visits === 'object' ? p.visits : (p.visits = {});
+    const cur = box[m] || (box[m] = { views: {}, ms: {}, sessions: 0 });
+    Object.keys(b.v).forEach(function (k) { cur.views[k] = (cur.views[k] || 0) + b.v[k]; });
+    Object.keys(b.ms).forEach(function (k) { cur.ms[k] = (cur.ms[k] || 0) + b.ms[k]; });
+    cur.sessions += b.s;
+    cur.last = Date.now();
+    Object.keys(box).sort().slice(0, -3).forEach(function (k) { delete box[k]; });
+  }
+  function todayReal() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function localVisits(month) { const p = S && S.personal; return p && p.visits ? p.visits[month || monthKey(todayReal())] || null : null; }
 
   /* ---------- Ручні зміни керівника ---------- */
   // Скільки Point керівник уже нарахував/списав цій людині цього місяця (сума за модулем)
@@ -1031,6 +1100,7 @@
     if (available(fromId) < amount) return { ok: false, error: 'Не вистачає вільних Point' };
     if (opHook && fromId === 'me') opHook('gift', { to: toId, amount: amount, note: note });
     S.ops[fromId].coins -= amount;
+    addSpent(fromId, 'gift', amount);
     S.ops[toId].coins += amount;
     const g = { id: 'g' + S.seq++, from: fromId, to: toId, amount: amount, note: note, date: S.date, at: Date.now() };
     S.gifts.unshift(g);
@@ -1046,6 +1116,47 @@
     if (!o.silent) { save(); emit('change'); }
     return { ok: true, gift: g };
   }
+  /* ---------- Подяка за місто ----------
+     N Point (city.thanks, 20) з балансу того, хто дякує, — власнику міста. Кожному раз на день, до 5 подяк на день.
+     Хто подякував — видно (стрічка, сповіщення); лайки й дизлайки — анонімні (сервер, Colony.cloud.react). */
+  const THANKS_DAY = 5;
+  function thanksAmount() { return Math.max(0, Number(cfg('city.thanks')) || 0); }
+  function thanksOf(filter) {
+    const f = filter || {};
+    return S.thanks.filter(function (x) { return (!f.to || x.to === f.to) && (!f.from || x.from === f.from) && (!f.date || x.date === f.date) && (!f.season || monthKey(x.date) === f.season); });
+  }
+  function thankCheck(fromId, toId) {
+    const n = thanksAmount();
+    if (!n) return 'Подяки вимкнено';
+    if (!OP_BY_ID[toId] || !S.ops[toId] || OP_BY_ID[toId].phantom) return 'Немає такого гравця';
+    if (toId === fromId) return 'Собі дякувати не можна';
+    const mine = thanksOf({ from: fromId, date: S.date });
+    if (mine.some(function (x) { return x.to === toId; })) return 'Сьогодні ви вже дякували ' + OP_BY_ID[toId].short;
+    if (mine.length >= THANKS_DAY) return 'Подякувати можна до ' + THANKS_DAY + ' разів на день';
+    if (available(fromId) < n) return 'Не вистачає вільних Point: потрібно ' + n;
+    return null;
+  }
+  function thankCity(toId, opts) {
+    const o = opts || {}, fromId = o.from || 'me';
+    const why = thankCheck(fromId, toId);
+    if (why) return { ok: false, error: why };
+    const n = thanksAmount(), from = OP_BY_ID[fromId], to = OP_BY_ID[toId];
+    if (opHook && fromId === 'me') opHook('thanks', { to: toId });
+    S.ops[fromId].coins -= n;
+    addSpent(fromId, 'thanks', n);
+    S.ops[toId].coins += n;
+    const t = { id: 't' + S.seq++, from: fromId, to: toId, amount: n, date: S.date, at: Date.now() };
+    S.thanks.unshift(t);
+    if (S.thanks.length > 400) S.thanks.length = 400;
+    addFeed('🙏', from.short + ' дякує ' + to.short + ' за місто (+' + n + ' Point)', { team: from.team, kind: 'gift', opId: fromId, act: 'Подяка за місто — ' + to.short, val: '+' + n });
+    if (toId === 'me') notice('🙏', from.short + ' дякує за ваше місто: +' + n + ' Point', { title: 'Подяка за місто', go: 'city' });
+    else mailTo(toId, '🙏', from.short + ' дякує за ваше місто: +' + n + ' Point', { title: 'Подяка за місто', go: 'city' });
+    emit('coins', { opId: fromId, delta: -n, reason: 'Подяка за місто: ' + to.short });
+    emit('coins', { opId: toId, delta: n, reason: 'Подяка за місто від ' + from.short });
+    save(); emit('change');
+    return { ok: true, amount: n };
+  }
+
   function gifts(filter) {
     const f = filter || {};
     return S.gifts.filter(function (g) { return (!f.opId || g.from === f.opId || g.to === f.opId) && (!f.season || monthKey(g.date) === f.season); });
@@ -1321,6 +1432,8 @@
   // opts: { team, kind, opId }
   function addFeed(icon, text, opts) {
     const o = opts || {};
+    // Спільний відділ, оператор: подію міста про себе записує сервер (локальна зміна спільного стану загубилася б)
+    if (opHook && o.opId === 'me' && o.kind === 'city') opHook('feed', { icon: icon, act: o.act || text, val: o.val || '' });
     // act — що сталося (без імені), val — коротке значення праворуч, title — заголовок, якщо це не людина
     S.feed.unshift({ id: 'f' + S.seq++, icon: icon, text: text, date: S.date, at: Date.now(), team: o.team || null, kind: o.kind || 'info', opId: o.opId || null,
       act: o.act || null, val: o.val || null, title: o.title || null });
@@ -1370,7 +1483,10 @@
     // Разовий виняток (нова версія гри): наприкінці сезону S.keepCoinsFor Point не обнуляються
     const keepCoins = !!S.keepCoinsFor && S.keepCoinsFor === season.season;
     season.keptCoins = keepCoins;
-    Object.keys(S.ops).forEach(function (id) { const s = S.ops[id]; if (!keepCoins) s.coins = 0; s.reserved = 0; s.pts = 0; s.issues = 0; s.worked = 0; s.streak = 0; });
+    const spent = {};
+    Object.keys(S.ops).forEach(function (id) { const sp = S.ops[id].spent || {}; Object.keys(sp).forEach(function (k) { spent[k] = (spent[k] || 0) + sp[k]; }); });
+    season.spent = spent;
+    Object.keys(S.ops).forEach(function (id) { const s = S.ops[id]; if (!keepCoins) s.coins = 0; s.reserved = 0; s.pts = 0; s.issues = 0; s.worked = 0; s.streak = 0; s.spent = {}; });
     if (keepCoins) S.keepCoinsFor = null;
     S.missed = [];
     // Спільний відділ: кожен оператор дізнається про своє місце на своєму пристрої
@@ -2099,6 +2215,8 @@
     // ручні зміни, подарунки, повідомлення
     adjustCoins: adjustCoins, adjustTeam: adjustTeam, manualUsed: manualUsed, manualLeft: manualLeft,
     giftCoins: giftCoins, giftStats: giftStats, giftRules: giftRules, canGiftTo: canGiftTo, gifts: gifts, takeNotices: takeNotices,
+    thankCity: thankCity, thankCheck: thankCheck, thanksOf: thanksOf, thanksAmount: thanksAmount, THANKS_DAY: THANKS_DAY,
+    SPEND_CATS: SPEND_CATS, trackView: trackView, takeVisits: takeVisits, putBackVisits: putBackVisits, localVisits: localVisits,
     notifyMe: notifyMe, inbox: inboxList, inboxUnread: inboxUnread, inboxReadAll: inboxReadAll,
     // сезон, свята, пропущені дні
     seasonReset: seasonReset, finishSeasonNow: finishSeasonNow, isHoliday: isHoliday, missedDays: missedDays, amendableDays: amendableDays,

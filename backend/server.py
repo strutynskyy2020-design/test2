@@ -92,6 +92,8 @@ db = client[DB_NAME]
 users = db.users
 sessions = db.koloniya_sessions
 states = db.koloniya_states
+reactions = db.koloniya_reactions   # лайки / дизлайки міст: хто кому (бачить лише адмін, гравцям — лише кількість)
+visits = db.koloniya_visits         # статистика: скільки разів і як довго людина була в кожному розділі (за місяць)
 
 
 # ────────────────────────────────────────────────────────────────────────
@@ -310,6 +312,8 @@ async def startup():
     await sessions.create_index("token_hash", unique=True)
     await sessions.create_index("user_id")
     await sessions.create_index("expires_at", expireAfterSeconds=0)
+    await reactions.create_index([("season", 1), ("to", 1)])
+    await visits.create_index("month")
     if ADMIN_EMAIL and ADMIN_PASSWORD and email_ok(ADMIN_EMAIL) and not await users.find_one({"email": ADMIN_EMAIL}):
         doc = new_user_doc(ADMIN_EMAIL, "Адміністратор", await hash_password(ADMIN_PASSWORD), True, "admin")
         await users.insert_one(doc)
@@ -494,6 +498,23 @@ async def get_state(request: Request):
     return Response(content=body, media_type="application/json")
 
 
+CITY_T = re.compile(r"^[a-z]{2,16}$")
+
+
+def city_summary(data):
+    """Коротке місто з особистого прогресу: назва, ділянки [тип, рівень], найкраща стадія, сезон."""
+    c = ((data.get("modules") or {}).get("city")) if isinstance(data, dict) else None
+    if not isinstance(c, dict) or not isinstance(c.get("plots"), list):
+        return None
+    plots = []
+    for p in c["plots"][:48]:
+        ok = isinstance(p, dict) and CITY_T.match(str(p.get("t") or "")) and isinstance(p.get("l"), int) and 1 <= p["l"] <= 3
+        plots.append([p["t"], p["l"]] if ok else None)
+    best = c.get("stageBest")
+    return {"name": re.sub(r"[\x00-\x1f<>]", "", str(c.get("name") or ""))[:24], "plots": plots,
+            "best": best if isinstance(best, int) and 0 <= best <= 3 else 0, "season": str(c.get("seasonKey") or "")[:7], "at": now()}
+
+
 @api.put("/state")
 async def put_state(request: Request):
     r = await current(request)
@@ -515,6 +536,9 @@ async def put_state(request: Request):
     blob = Binary(z.compress(raw) + z.flush())
     t = now()
     fields = {"blob": blob, "bytes": len(raw), "updated_at": t}
+    cs = city_summary(data)
+    if cs:
+        fields["city"] = cs
     if b.get("force") is True:
         d = await states.find_one_and_update({"_id": uid}, {"$set": fields, "$inc": {"version": 1}}, upsert=True,
                                              return_document=ReturnDocument.AFTER, projection={"version": 1})
@@ -680,7 +704,7 @@ PRIZES = {
 }
 CFG_DEF = {
     "gifts.on": True, "gifts.min": 10, "gifts.day": 100, "gifts.month": 300, "gifts.team": False,
-    "city.cap": 40, "schedule.close": "18:30",
+    "city.cap": 40, "city.thanks": 20, "schedule.close": "18:30",
     "auc.stepPct": 10, "auc.stepMin": 10, "auc.buyWeek": 1, "auc.buy.break10": 100, "auc.buy.break15": 140,
     "auc.accEff": 100, "auc.accDays": 5, "auc.elite": 10,
 }
@@ -1016,6 +1040,27 @@ def add_request(data, uid, prize, source, note):
     return req
 
 
+THANKS_DAY = 5   # подяк за місто на день від однієї людини
+
+
+def spend_cat(reason) -> str:
+    r = str(reason or "")
+    if r.startswith("Місто"):
+        return "city"
+    if r.startswith("Купити зараз"):
+        return "buy"
+    if r.startswith("Аукціон"):
+        return "auction"
+    return "other"
+
+
+def add_spent(st, cat, n):
+    """Куди людина витратила Point цього місяця: місто, аукціон, «Купити зараз», подарунки, подяки."""
+    sp = st.get("spent") if isinstance(st.get("spent"), dict) else {}
+    sp[cat] = int(sp.get(cat) or 0) + int(n)
+    st["spent"] = sp
+
+
 def apply_act(data, uid, b, ctx):
     """Змінює data (id — справжні). Повертає текст помилки або None."""
     ops = data.get("ops") or {}
@@ -1038,6 +1083,7 @@ def apply_act(data, uid, b, ctx):
         if avail < n:
             return "Не вистачає вільних Point"
         st["coins"] -= n
+        add_spent(st, spend_cat(b.get("reason")), n)
         return None
 
     if t == "income":
@@ -1087,6 +1133,7 @@ def apply_act(data, uid, b, ctx):
         if avail < n:
             return "Не вистачає вільних Point"
         st["coins"] -= n
+        add_spent(st, "gift", n)
         ops[to]["coins"] = int(ops[to].get("coins") or 0) + n
         g = {"id": "g" + secrets.token_hex(4), "from": uid, "to": to, "amount": n, "note": note, "date": data.get("date"), "at": ms()}
         gifts.insert(0, g)
@@ -1099,6 +1146,48 @@ def apply_act(data, uid, b, ctx):
         add_feed(data, "🎁", f"{fs} → {ts}: подарунок {n} Point" + (f" · «{note}»" if note else ""), team=me["team"], kind="gift", opId=uid,
                  act=f"Подарунок для {ts}" + (f" · «{note}»" if note else ""), val=f"+{n}")
         add_mail(data, to, "🎁", f"{fs} дарує вам {n} Point" + (f": «{note}»" if note else ""), "Подарунок", "wallet")
+        return None
+
+    # Подяка за місто: N Point (city.thanks) з балансу того, хто дякує, — власнику міста. Раз на день кожному, до 5 на день
+    if t == "thanks":
+        to = str(b.get("to") or "")
+        n = int(cfgv(data, "city.thanks") or 0)
+        if n <= 0:
+            return "Подяки вимкнено"
+        if to not in names or to not in ops:
+            return "Немає такого гравця"
+        if to == uid:
+            return "Собі дякувати не можна"
+        tl = data.setdefault("thanks", [])
+        day = data.get("date")
+        mine = [x for x in tl if x.get("from") == uid and x.get("date") == day]
+        if any(x.get("to") == to for x in mine):
+            return f"Сьогодні ви вже дякували {short_name(names[to]['name'])}"
+        if len(mine) >= THANKS_DAY:
+            return f"Подякувати можна до {THANKS_DAY} разів на день"
+        if avail < n:
+            return "Не вистачає вільних Point"
+        st["coins"] -= n
+        add_spent(st, "thanks", n)
+        ops[to]["coins"] = int(ops[to].get("coins") or 0) + n
+        tl.insert(0, {"id": "t" + secrets.token_hex(4), "from": uid, "to": to, "amount": n, "date": day, "at": ms()})
+        del tl[400:]
+        fs, ts = short_name(me["name"]), short_name(names[to]["name"])
+        add_feed(data, "🙏", f"{fs} дякує {ts} за місто (+{n} Point)", team=me["team"], kind="gift", opId=uid, act=f"Подяка за місто — {ts}", val=f"+{n}")
+        add_mail(data, to, "🙏", f"{fs} дякує за ваше місто: +{n} Point", "Подяка за місто", "city")
+        return None
+
+    # Подія міста у стрічці активності (нова стадія, усе місто збудовано) — лише про себе, до 6 на день
+    if t == "feed":
+        act = re.sub(r"[\x00-\x1f<>]", "", re.sub(r"\s+", " ", str(b.get("act") or ""))).strip()[:100]
+        if not act:
+            return "Порожня подія"
+        icon = str(b.get("icon") or "🏙️")[:4]
+        today_n = len([f for f in data.get("feed") or [] if f.get("opId") == uid and f.get("kind") == "city" and f.get("date") == data.get("date")])
+        if today_n >= 6:
+            return None
+        val = re.sub(r"[\x00-\x1f<>]", "", str(b.get("val") or ""))[:12] or None
+        add_feed(data, icon, f"{short_name(me['name'])}: {act}", team=me["team"], kind="city", opId=uid, act=act, val=val)
         return None
 
     if t == "request":
@@ -1167,6 +1256,7 @@ def apply_act(data, uid, b, ctx):
         if avail < int(price):
             return f"Не вистачає Point: потрібно {price}"
         st["coins"] -= int(price)
+        add_spent(st, "buy", int(price))
         req = add_request(data, uid, prize, "auction", f"Аукціон · Купити зараз · {price} Point")
         buys.insert(0, {"id": "B" + secrets.token_hex(4), "prize": prize, "price": int(price), "date": ctx["today"], "reqId": req["id"], "refunded": False, "who": uid})
         del buys[60:]
@@ -1252,6 +1342,154 @@ async def admin_set_dept(user_id: str, request: Request):
         return fail(400, "self", "Свою роль адміна змінює інший адмін")
     await users.update_one({"id": u["id"]}, {"$set": upd})
     return {"ok": True}
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Міста гравців і реакції
+#   GET  /api/cities                 → міста всіх гравців відділу + лайки / дизлайки (лише кількість) + подяки
+#   POST /api/cities/{uid}/react     {kind: like | dislike | none} — анонімно: хто поставив, бачить лише адмін
+# Статистика
+#   POST /api/track                  {v: {розділ: заходів}, ms: {розділ: мс}, s: сесій} — гра надсилає раз на хвилину
+#   GET  /api/admin/stats?month=     → заходи, витрати Point, лайки й подяки (лише адмін)
+# ────────────────────────────────────────────────────────────────────────
+async def city_counts(season: str, ids: list, me_id: str):
+    cnt, mine = {}, {}
+    async for x in reactions.find({"season": season, "to": {"$in": ids}}, {"to": 1, "from": 1, "kind": 1}):
+        c = cnt.setdefault(x["to"], {"like": 0, "dislike": 0})
+        if x.get("kind") in c:
+            c[x["kind"]] += 1
+        if x.get("from") == me_id:
+            mine[x["to"]] = x.get("kind")
+    return cnt, mine
+
+
+def thanks_of(data, season: str):
+    return [x for x in (data or {}).get("thanks") or [] if str(x.get("date") or "")[:7] == season]
+
+
+@api.get("/cities")
+async def get_cities(request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    u = r[0]
+    ctx = await dept_context(u)
+    data = ctx["data"] or {}
+    season = data.get("season") or ctx["today"][:7]
+    ids = [p["uid"] for p in ctx["roster"]]
+    docs = {d["_id"]: d.get("city") async for d in states.find({"_id": {"$in": ids}}, {"city": 1})}
+    cnt, mine = await city_counts(season, ids, u["id"])
+    th = thanks_of(data, season)
+    day = data.get("date") or ctx["today"]
+    out = []
+    for p in ctx["roster"]:
+        c = docs.get(p["uid"])
+        stale = not c or (c.get("season") and c.get("season") != season)   # цього місяця ще не заходив — місто з нуля
+        n = cnt.get(p["uid"], {})
+        out.append({"uid": p["uid"], "city": None if stale else {"name": c.get("name") or "", "plots": c.get("plots") or [], "best": c.get("best") or 0},
+                    "likes": n.get("like", 0), "dislikes": n.get("dislike", 0), "mine": mine.get(p["uid"]),
+                    "thanks": len([x for x in th if x.get("to") == p["uid"]]),
+                    "thankedToday": any(x.get("from") == u["id"] and x.get("to") == p["uid"] and x.get("date") == day for x in th)})
+    return {"season": season, "cities": out, "thanks": int(cfgv(data, "city.thanks") or 0), "thanksDay": THANKS_DAY,
+            "thanksLeft": max(0, THANKS_DAY - len([x for x in th if x.get("from") == u["id"] and x.get("date") == day]))}
+
+
+@api.post("/cities/{to}/react")
+async def react_city(to: str, request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    u = r[0]
+    key = "react:" + u["id"]
+    if not allow(key, 60, 60):
+        return too_many(key)
+    try:
+        b = await read_json(request) or {}
+    except ValueError as e:
+        return body_error(e)
+    kind = b.get("kind") if isinstance(b, dict) else None
+    if kind not in ("like", "dislike", "none"):
+        return fail(400, "bad_kind", "Невідома реакція")
+    ctx = await dept_context(u)
+    to = str(to)[:64]
+    if to not in {p["uid"] for p in ctx["roster"]}:
+        return fail(404, "not_found", "Немає такого гравця")
+    if to == u["id"]:
+        return fail(400, "self", "Своє місто оцінювати не можна")
+    season = (ctx["data"] or {}).get("season") or ctx["today"][:7]
+    rid = f"{season}:{u['id']}:{to}"
+    if kind == "none":
+        await reactions.delete_one({"_id": rid})
+    else:
+        await reactions.update_one({"_id": rid}, {"$set": {"season": season, "from": u["id"], "to": to, "kind": kind, "at": now()}}, upsert=True)
+    cnt, mine = await city_counts(season, [to], u["id"])
+    n = cnt.get(to, {})
+    return {"uid": to, "likes": n.get("like", 0), "dislikes": n.get("dislike", 0), "mine": mine.get(to)}
+
+
+VIEW_ID = re.compile(r"^[a-z]{2,16}$")
+
+
+@api.post("/track")
+async def track(request: Request):
+    r = await current(request)
+    if isinstance(r, Response):
+        return r
+    u = r[0]
+    key = "track:" + u["id"]
+    if not allow(key, 30, 60):
+        return too_many(key)
+    try:
+        b = await read_json(request) or {}
+    except ValueError as e:
+        return body_error(e)
+    if not isinstance(b, dict):
+        return fail(400, "bad_json", "Некоректний запит")
+    inc = {}
+    for field, cap in (("v", 500), ("ms", 3_600_000)):
+        src = b.get(field) if isinstance(b.get(field), dict) else {}
+        for k, v in list(src.items())[:24]:
+            if VIEW_ID.match(str(k)) and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= cap:
+                inc[f"{'views' if field == 'v' else 'ms'}.{k}"] = int(v)
+    s = b.get("s")
+    if isinstance(s, int) and not isinstance(s, bool) and 0 < s <= 20:
+        inc["sessions"] = s
+    if inc:
+        month = kyiv_now().strftime("%Y-%m")
+        await visits.update_one({"_id": f"{u['id']}:{month}"}, {"$inc": inc, "$set": {"uid": u["id"], "month": month, "last": now()}}, upsert=True)
+    return Response(status_code=204)
+
+
+@api.get("/admin/stats")
+async def admin_stats(request: Request):
+    r = await current_admin(request)
+    if isinstance(r, Response):
+        return r
+    ctx = await dept_context(r[0])
+    data = ctx["data"] or {}
+    month = str(request.query_params.get("month") or kyiv_now().strftime("%Y-%m"))
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        return fail(400, "bad_month", "Місяць — у форматі РРРР-ММ")
+    vis = [d async for d in visits.find({"month": month}, {"_id": 0})]
+    reacts = [d async for d in reactions.find({"season": month}, {"_id": 0, "from": 1, "to": 1, "kind": 1, "at": 1})]
+    th = thanks_of(data, month)
+    uids = {d["uid"] for d in vis} | {x["from"] for x in reacts} | {x["to"] for x in reacts} | {x.get("from") for x in th} | {x.get("to") for x in th}
+    uids |= {p["uid"] for p in ctx["roster"]}
+    names = {x["id"]: x.get("name") or x.get("email", "") async for x in users.find({"id": {"$in": [i for i in uids if i]}}, {"id": 1, "name": 1, "email": 1})}
+    team = {p["uid"]: p["team"] for p in ctx["roster"]}
+    staff = {p["uid"] for p in ctx["roster"] if p.get("staff")}
+    who = lambda i: {"uid": i, "name": names.get(i, "—"), "team": team.get(i), "staff": i in staff}
+    spent = []
+    if data.get("season") == month:
+        for i, st in (data.get("ops") or {}).items():
+            if i in team:
+                spent.append(dict(who(i), spent=st.get("spent") if isinstance(st.get("spent"), dict) else {}, coins=int(st.get("coins") or 0), pts=int(st.get("pts") or 0)))
+    arch = next((s for s in data.get("seasons") or [] if s.get("season") == month), None)
+    return {"month": month, "season": data.get("season"),
+            "visits": [dict(who(d["uid"]), views=d.get("views") or {}, ms=d.get("ms") or {}, sessions=d.get("sessions") or 0, last=iso(d.get("last"))) for d in vis],
+            "spent": spent, "spentTotal": (arch or {}).get("spent"),
+            "reactions": [{"from": who(x["from"]), "to": who(x["to"]), "kind": x.get("kind"), "at": iso(x.get("at"))} for x in reacts],
+            "thanks": [{"from": who(x.get("from")), "to": who(x.get("to")), "amount": x.get("amount"), "date": x.get("date")} for x in th]}
 
 
 @api.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

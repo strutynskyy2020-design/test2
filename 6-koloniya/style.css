@@ -435,6 +435,8 @@ body.kl-noscroll { overflow: hidden; }
 .kl-ar-side small { font-size: 11px; font-weight: 700; color: var(--text-faint); white-space: nowrap; }
 
 /* Віджет на головній */
+.kl-actw-empty { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px 14px; font-size: 13px; line-height: 1.45; color: var(--text-dim, var(--text-faint)); }
+.kl-actw-empty > span:first-child { font-size: 18px; line-height: 1.2; }
 .kl-actw { margin-top: 18px; border-radius: 22px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); }
 .kl-actw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 8px 10px 14px; border-bottom: 1px solid var(--border); }
 .kl-actw-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 900; font-size: 15px; text-transform: uppercase; letter-spacing: .02em; }

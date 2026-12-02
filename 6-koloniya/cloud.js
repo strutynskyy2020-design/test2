@@ -556,6 +556,30 @@
   }
   function dropToken() { token = null; lsDel(K.token); }
 
+  /* ---------- Статистика заходів: раз на хвилину і коли вкладку ховають ---------- */
+  function hasVisits(b) { return !!b && (b.s > 0 || Object.keys(b.v).length > 0 || Object.keys(b.ms).length > 0); }
+  async function sendVisits(keepalive) {
+    if (!launched || !token || !C.takeVisits) return;
+    const b = C.takeVisits();
+    if (!hasVisits(b)) return;
+    try { await api('POST', '/api/track', b, { keepalive: !!keepalive, timeout: 15000 }); }
+    catch (e) { if (!keepalive && e.status !== 401) C.putBackVisits(b); }
+  }
+  setInterval(function () { sendVisits(false); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) sendVisits(true); });
+
+  /* ---------- Міста колег: перегляд, лайки / дизлайки (анонімно), статистика для адміна ---------- */
+  async function cities() {
+    const r = await api('GET', '/api/cities', undefined, { timeout: 30000 });
+    return { season: r.season, thanks: r.thanks, thanksLeft: r.thanksLeft, list: (r.cities || []).map(function (c) { return Object.assign({}, c, { id: localId(c.uid) }); }) };
+  }
+  async function react(id, kind) {
+    const uid = id === 'me' ? myUid : id;
+    const r = await api('POST', '/api/cities/' + encodeURIComponent(uid) + '/react', { kind: kind || 'none' });
+    return Object.assign({}, r, { id: localId(r.uid) });
+  }
+  async function stats(month) { return api('GET', '/api/admin/stats' + (month ? '?month=' + encodeURIComponent(month) : ''), undefined, { timeout: 30000 }); }
+
   function postBoot() {
     const st = C.state;
     st.actor = 'me';
@@ -1030,6 +1054,7 @@
     deptOp: deptOp,
     isWriter: function () { return writer; },
     refresh: function () { return refreshDept(true); },
+    cities: cities, react: react, stats: stats, localId: function (uid) { return localId(uid); },
     dept: function () { return dept; },
   };
 

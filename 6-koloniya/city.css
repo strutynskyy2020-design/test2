@@ -50,6 +50,41 @@
 .ct-note b { color: var(--text); }
 .ct-note.is-bad { color: var(--danger); font-weight: 700; }
 .ct-ok { color: var(--success); font-weight: 700; }
+/* Міста колег */
+.ct-peers-card { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 14px; padding: 14px 14px 14px 16px; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.ct-peers-ico { font-size: 26px; line-height: 1; }
+.ct-peers-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ct-peers-txt b { font-size: 15px; font-weight: 900; }
+.ct-peers-txt small { font-size: 12.5px; color: var(--text-faint); }
+.ct-peers-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 28px 0; color: var(--text-faint); font-size: 14px; }
+.ct-peers-f { margin-bottom: 10px; }
+.ct-peers-list { display: flex; flex-direction: column; gap: 8px; }
+.ct-peer { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2, rgba(255, 255, 255, .04)); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ct-peer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ct-peer-main b { font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-peer-main small { font-size: 12px; line-height: 1.35; color: var(--text-faint); }
+.ct-peer-rx { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.ct-peers-note, .ct-guest-note { margin: 12px 2px 0; font-size: 12px; line-height: 1.45; color: var(--text-faint); }
+.ct-guest-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.ct-guest-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ct-guest-who b { font-size: 15px; }
+.ct-guest-who small { font-size: 12.5px; color: var(--text-faint); }
+.ct-guest-map { border-radius: 16px; overflow: hidden; border: 1px solid var(--border); }
+.ct-guest-map .ct-scene { margin: 0; }
+.ct-guest-fresh, .ct-guest-why { margin: 8px 2px 0; font-size: 12.5px; color: var(--text-faint); }
+.ct-guest-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.ct-guest-stats > div { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-radius: 12px; background: var(--surface-2, rgba(255, 255, 255, .04)); }
+.ct-guest-stats b { font-size: 17px; font-weight: 900; }
+.ct-guest-stats span { font-size: 11.5px; color: var(--text-faint); }
+.ct-guest-rx { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: stretch; }
+.ct-rx { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 66px; min-height: 46px; padding: 0 12px; border-radius: 14px; border: 1.5px solid var(--border);
+  background: var(--surface-2, rgba(255, 255, 255, .04)); color: inherit; font: inherit; font-size: 18px; cursor: pointer; }
+.ct-rx b { font-size: 15px; font-weight: 900; }
+.ct-rx.is-on { border-color: #22c55e; background: rgba(34, 197, 94, .16); }
+.ct-rx.is-down.is-on { border-color: #ef4444; background: rgba(239, 68, 68, .16); }
+.ct-guest-rx .ct-rx { flex: 1 1 0; }
+.ct-thank { flex: 1 1 100%; min-height: 48px; min-width: 0; white-space: nowrap; }
+.ct-thank[disabled] { opacity: .55; cursor: not-allowed; }
 .ct-card-h { margin: 0 0 4px; font-size: 17px; font-weight: 900; text-transform: uppercase; letter-spacing: -0.01em; }
 
 /* ---------- Шапка ---------- */

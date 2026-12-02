@@ -216,6 +216,7 @@ window.Colony.ready(function () {
     }
     if (v.id === 'activity' && active && active !== 'activity') actBack = active;
     active = v.id;
+    if (C.trackView) C.trackView(v.id);
     if (!sections[v.id]) {
       const s = document.createElement('section');
       s.className = 'k-view kl-view kl-view-' + v.id;
@@ -665,11 +666,11 @@ window.Colony.ready(function () {
   }
   function activityWidget() {
     const list = actItems().slice(0, 3);
-    if (!list.length) return '';
     return '<section class="kl-actw" aria-label="Активність відділу">' +
       '<div class="kl-actw-head"><span class="kl-actw-title"><i class="kl-live" aria-hidden="true"></i>Активність</span>' +
         '<button class="kl-actw-all" type="button" data-go="activity">Усі' + I('chevronR', 16) + '</button></div>' +
-      '<div class="kl-actw-list">' + list.map(function (f) { return actRow(f, true); }).join('') + '</div>' +
+      (list.length ? '<div class="kl-actw-list">' + list.map(function (f) { return actRow(f, true); }).join('') + '</div>'
+        : '<div class="kl-actw-empty"><span aria-hidden="true">✨</span><span>Тут зʼявиться, хто що робить: нараховані бали, нові стадії міст, виграші на аукціоні, подарунки й подяки.</span></div>') +
     '</section>';
   }
   function renderActivity() {
