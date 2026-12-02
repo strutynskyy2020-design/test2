@@ -490,7 +490,308 @@
     });
   }
 
-  function renderEntry() { renderPoints(); }
+
+  /* ==========================================================
+     1. БАЛИ З EXCEL
+     Таблиця: перший рядок — дати, перший стовпчик — ПІБ, у клітинках — бали за день (4,94).
+     Файл .xlsx (читаємо самі, без бібліотек) або «Вставити з Excel» (копіювати → вставити).
+     Нараховуються лише дні, яких людині ще не було; бали × 10, активаторам × 0,65 × 10 (Адмін → Бали).
+     ========================================================== */
+  const IM = { parsed: null, picks: {}, amend: false, file: '' };
+  function imIso(y, m, d) { return y + '-' + pad2(m) + '-' + pad2(d); }
+  function imSerial(n) { return new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000).toISOString().slice(0, 10); }
+  function imYear(month) { const t = C.today(); let y = Number(t.slice(0, 4)); if (month > Number(t.slice(5, 7))) y -= 1; return y; }
+  function imDate(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return v > 20000 && v < 80000 ? imSerial(v) : null;
+    const t = String(v).trim();
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+    if (m) return imIso(+m[1], +m[2], +m[3]);
+    m = /^(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?\.?$/.exec(t);
+    if (m) { let y = m[3] ? +m[3] : imYear(+m[2]); if (y < 100) y += 2000; if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return imIso(y, +m[2], +m[1]); }
+    if (/^\d{5}(\.\d+)?$/.test(t)) return imSerial(parseFloat(t));
+    return null;
+  }
+  function imNum(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    const n = parseFloat(String(v).replace(/[\s ]/g, '').replace(',', '.'));
+    return isFinite(n) ? n : null;
+  }
+  // Сітка (рядки × клітинки) → { dates, rows: [{ name, days: { date: бали } }] }
+  function imTable(grid) {
+    let hi = -1, cols = [];
+    for (let r = 0; r < Math.min(grid.length, 8) && hi < 0; r++) {
+      const row = grid[r] || [];
+      const found = [];
+      for (let c = 1; c < row.length; c++) { const d = imDate(row[c]); if (d) found.push({ c: c, d: d }); }
+      if (found.length) { hi = r; cols = found; }
+    }
+    if (hi < 0) throw new Error('Не знайшли рядок з датами. Перший рядок — дати (1.11, 2.11…), перший стовпчик — ПІБ.');
+    const rows = [];
+    for (let r = hi + 1; r < grid.length; r++) {
+      const row = grid[r] || [];
+      const name = String(row[0] == null ? '' : row[0]).replace(/\s+/g, ' ').trim();
+      if (!name || /^(разом|всього|итого|усього|total|сума)/i.test(name)) continue;
+      const days = {};
+      cols.forEach(function (x) { const n = imNum(row[x.c]); if (n != null && n > 0) days[x.d] = n; });
+      rows.push({ name: name, days: days });
+    }
+    if (!rows.length) throw new Error('У таблиці немає рядків з ПІБ під датами');
+    const dates = cols.map(function (x) { return x.d; }).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort();
+    return { dates: dates, rows: rows };
+  }
+  function imColIndex(ref) { let n = 0; for (let i = 0; i < ref.length; i++) n = n * 26 + (ref.charCodeAt(i) - 64); return n - 1; }
+  // Мінімальне читання .xlsx: ZIP (центральний каталог) + XML першого аркуша
+  async function readXlsx(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 70000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+    if (eocd < 0) throw new Error('Це не файл .xlsx. У Excel: «Зберегти як» → «Книга Excel (.xlsx)».');
+    const count = dv.getUint16(eocd + 10, true);
+    let off = dv.getUint32(eocd + 16, true);
+    const td = new TextDecoder();
+    const files = {};
+    for (let k = 0; k < count; k++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      const nlen = dv.getUint16(off + 28, true), xlen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+      files[td.decode(buf.subarray(off + 46, off + 46 + nlen))] = { method: dv.getUint16(off + 10, true), csize: dv.getUint32(off + 20, true), local: dv.getUint32(off + 42, true) };
+      off += 46 + nlen + xlen + clen;
+    }
+    async function text(name) {
+      const f = files[name];
+      if (!f) return null;
+      const start = f.local + 30 + dv.getUint16(f.local + 26, true) + dv.getUint16(f.local + 28, true);
+      const data = buf.subarray(start, start + f.csize);
+      if (f.method === 0) return td.decode(data);
+      if (f.method !== 8 || !window.DecompressionStream) throw new Error('Цей браузер не відкриває .xlsx — скористайтеся «Вставити з Excel».');
+      return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    const xml = function (x) { return new DOMParser().parseFromString(x, 'application/xml'); };
+    const tags = function (node, tag) { return Array.prototype.slice.call(node.getElementsByTagName(tag)); };
+    let sheetPath = 'xl/worksheets/sheet1.xml';
+    try {
+      const wb = xml(await text('xl/workbook.xml'));
+      const sh = tags(wb, 'sheet')[0];
+      const rid = sh && sh.getAttribute('r:id');
+      const rels = xml(await text('xl/_rels/workbook.xml.rels'));
+      tags(rels, 'Relationship').forEach(function (r) {
+        if (r.getAttribute('Id') !== rid) return;
+        const t = r.getAttribute('Target') || '';
+        sheetPath = t.charAt(0) === '/' ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+      });
+    } catch (e) { /* перший аркуш за замовчуванням */ }
+    const shared = [];
+    const ss = await text('xl/sharedStrings.xml');
+    if (ss) tags(xml(ss), 'si').forEach(function (si) { shared.push(tags(si, 't').map(function (t) { return t.textContent; }).join('')); });
+    const sx = await text(sheetPath);
+    if (!sx) throw new Error('У файлі не знайшли аркуша з даними');
+    const grid = [];
+    tags(xml(sx), 'row').forEach(function (row) {
+      const ri = (Number(row.getAttribute('r')) || grid.length + 1) - 1;
+      const arr = grid[ri] = [];
+      tags(row, 'c').forEach(function (c, k) {
+        const ref = (c.getAttribute('r') || '').replace(/\d+/g, '');
+        const col = ref ? imColIndex(ref) : k;
+        const t = c.getAttribute('t'), v = tags(c, 'v')[0];
+        let val = null;
+        if (t === 's') val = v ? shared[Number(v.textContent)] : null;
+        else if (t === 'inlineStr') val = tags(c, 't').map(function (x) { return x.textContent; }).join('');
+        else if (t === 'str' || t === 'e') val = v ? v.textContent : null;
+        else if (t === 'b') val = v ? v.textContent === '1' : null;
+        else val = v ? parseFloat(v.textContent) : null;
+        arr[col] = val;
+      });
+    });
+    for (let i = 0; i < grid.length; i++) if (!grid[i]) grid[i] = [];
+    return grid;
+  }
+  function imAllowed(op) { return !!op && (C.rights() === 'admin' || op.team === entryTeam()); }
+  // Хто в якому рядку: вибір вручну → збіг за ПІБ
+  // Збіг лише за прізвищем не підставляємо сам — лише пропонуємо (у відділі бувають однофамільці)
+  function imPick(i) {
+    if (Object.prototype.hasOwnProperty.call(IM.picks, i)) return IM.picks[i] || '';
+    const m = C.matchName(IM.parsed.rows[i].name);
+    return m && m.how !== 'surname' ? m.op.id : '';
+  }
+  function imRows() {
+    return IM.parsed.rows.map(function (r, i) {
+      const id = imPick(i), op = id ? C.op(id) : null;
+      const m = !op && !Object.prototype.hasOwnProperty.call(IM.picks, i) ? C.matchName(r.name) : null;
+      return { i: i, name: r.name, days: r.days, op: op, ok: imAllowed(op), suggest: m && m.how === 'surname' ? m.op : null,
+        how: !op ? 'none' : Object.prototype.hasOwnProperty.call(IM.picks, i) ? 'pick' : 'auto' };
+    });
+  }
+  function imLoad(grid, label) {
+    try {
+      IM.parsed = imTable(grid);
+      IM.picks = {}; IM.amend = false; IM.file = label || '';
+      haptic(8);
+    } catch (e) { V.toast('⚠️ ' + esc(e.message), 'danger', 5000); IM.parsed = null; }
+    renderEntry();
+  }
+  function imPaste() {
+    const m = V.modal({
+      title: 'Вставити з Excel',
+      body: '<p class="mg-lead">Виділіть у Excel таблицю разом із рядком дат і стовпчиком ПІБ, скопіюйте (Ctrl+C) і вставте сюди.</p>' +
+        '<textarea class="mg-input mg-paste" rows="8" placeholder="Группа	01.11.2026	02.11.2026…&#10;Прізвище Імʼя	4,94	3,1…"></textarea>',
+      actions: [{ label: 'Скасувати', kind: 'ghost' }, { label: 'Далі', kind: 'primary', value: 'ok', onClick: function (ov) {
+        const t = ov.querySelector('textarea').value;
+        if (!t.trim()) { V.toast('Вставте таблицю', 'danger'); return false; }
+        setTimeout(function () { imLoad(t.replace(/\r/g, '').split('\n').map(function (l) { return l.split('\t'); }), 'вставлено з Excel'); }, 50);
+        return true;
+      } }],
+    });
+    setTimeout(function () { const ta = m.el.querySelector('textarea'); if (ta) ta.focus(); }, 250);
+  }
+  function imHistoryHtml() {
+    const list = C.imports(C.rights() === 'admin' && !E.team ? null : entryTeam()).slice(0, 8);
+    if (!list.length) return '';
+    return '<div class="k-section"><div class="k-section-head"><h2>Останні нарахування</h2></div><div class="k-card k-card-tight"><div class="k-list">' + list.map(function (im) {
+      const n = Object.keys(im.ops).length;
+      const d = new Date(im.at);
+      return '<div class="k-row"><span class="mg-req-ico is-sm" aria-hidden="true">📥</span><div class="k-row-main"><div class="k-row-title">За ' + esc(C.rangeText(im.dates)) +
+        ' · ' + n + ' ' + pl(n, 'людина', 'людини', 'людей') + '</div><div class="k-row-sub">' + esc(im.teams.map(function (t) { return (C.team(t) || {}).name; }).join(', ')) + ' · ' + esc(im.by || '') +
+        ' · ' + d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' }) + ', ' + hhmm(im.at) + '</div></div><b class="mg-pts">+' + V.fmt(im.total) + '</b></div>';
+    }).join('') + '</div></div></div>';
+  }
+  function imPreviewHtml() {
+    const rows = imRows();
+    const pv = C.previewImport(rows.filter(function (r) { return r.ok; }).map(function (r) { return { opId: r.op.id, days: r.days }; }), IM.amend);
+    const byOp = {};
+    pv.rows.forEach(function (r) { byOp[r.opId] = r; });
+    const old = pv.oldDates;
+    const anyOk = rows.some(function (r) { return r.ok; });
+    const people = C.OPERATORS.filter(imAllowed).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'uk'); });
+    const unmatched = rows.filter(function (r) { return !r.op; }).length;
+    const mult = C.cfg('points.importMult') || 10, am = C.cfg('points.activatorMult') || 0.65;
+    return '<div class="k-section"><div class="k-card mg-imp">' +
+      '<div class="mg-board-head"><b>' + esc(IM.file || 'Таблиця') + '</b><span>' + rows.length + ' ' + pl(rows.length, 'рядок', 'рядки', 'рядків') + '</span></div>' +
+      '<div class="mg-imp-info">' +
+        '<div>📅 У таблиці: <b>' + esc(C.rangeText(IM.parsed.dates)) + '</b></div>' +
+        (!anyOk ? '<div>👆 Оберіть нижче, хто є хто — тоді покажемо, що нарахується</div>' :
+          pv.newDates.length ? '<div>✅ Нараховуємо: <b>' + esc(C.rangeText(pv.newDates)) + '</b></div>' : '<div>✅ Нових днів немає — усе вже нараховано</div>') +
+        (old.length ? '<div class="k-muted">⏭ Частину днів уже нараховано — їх пропускаємо (' + esc(C.rangeText(old)) + ')</div>' : '') +
+        (pv.outside.length ? '<div class="k-muted">⏭ Інший сезон або майбутнє, пропускаємо: ' + esc(C.rangeText(pv.outside)) + '</div>' : '') +
+        '<div class="k-muted">× ' + C.fmt1(mult) + ' · активаторам × ' + String(am).replace('.', ',') + ' × ' + C.fmt1(mult) + '</div>' +
+      '</div>' +
+      (unmatched ? '<div class="mg-warn">⚠️ Не впізнали ' + unmatched + ' ' + pl(unmatched, 'людину', 'людей', 'людей') + ' — оберіть зі списку (гра запамʼятає) або лишіть «не нараховувати».</div>' : '') +
+      (pv.changedN ? '<label class="mg-imp-amend"><input type="checkbox" data-imamend' + (IM.amend ? ' checked' : '') + '> Виправити ' + pv.changedN + ' ' + pl(pv.changedN, 'значення', 'значення', 'значень') + ', які в таблиці відрізняються від нарахованого</label>' : '') +
+      '</div></div>' +
+      '<div class="k-section"><div class="k-card k-card-tight"><div class="k-list">' + rows.map(function (r) {
+        const x = r.op ? byOp[r.op.id] : null;
+        const sug = r.suggest && imAllowed(r.suggest) ? r.suggest : null;
+        const sel = '<select class="mg-input mg-imp-sel" data-impick="' + r.i + '" aria-label="Хто це: ' + esc(r.name) + '"><option value="">— не нараховувати —</option>' +
+          (sug ? '<option value="' + esc(sug.id) + '">Схоже: ' + esc(sug.name) + '</option>' : '') +
+          people.map(function (o) { return '<option value="' + esc(o.id) + '"' + (r.op && r.op.id === o.id ? ' selected' : '') + '>' + esc(o.name) + (o.activator ? ' (активатор)' : '') + '</option>'; }).join('') + '</select>';
+        const sub = !r.op ? (sug ? 'схоже на «' + esc(sug.name) + '» — підтвердіть у списку' : 'не впізнали') : !r.ok ? 'інша команда (' + esc((C.team(r.op.team) || {}).name || '') + ') — пропускаємо' :
+          (x && x.newDays ? 'нових днів: ' + x.newDays : 'нових днів немає') + (x && x.skipDays ? ' · уже нараховано: ' + x.skipDays : '') +
+          (x && x.changed && !IM.amend ? ' (у ' + x.changed + ' — в таблиці інші числа)' : x && x.changed ? ' · виправляємо: ' + x.changed : '');
+        return '<div class="k-row mg-imp-row' + (!r.op ? ' is-warn' : !r.ok ? ' is-off' : '') + '">' + (r.op ? frame(r.op, 36) : '<span class="mg-imp-q" aria-hidden="true">?</span>') +
+          '<div class="k-row-main"><div class="k-row-title">' + esc(r.name) + (r.op && r.op.activator ? ' <small class="mg-tag">активатор</small>' : '') + '</div>' +
+          '<div class="k-row-sub">' + (r.op && r.how !== 'pick' && normEq(r.op.name, r.name) ? '' : r.op ? '→ ' + esc(r.op.name) + ' · ' : '') + sub + '</div>' +
+          (!r.op || r.how === 'pick' ? sel : '') + '</div>' +
+          '<b class="mg-pts' + (x && x.add ? '' : ' is-zero') + '">' + (x && x.add ? '+' + V.fmt(x.add) : '—') + '</b></div>';
+      }).join('') + '</div></div></div>' +
+      '<div class="mg-bar" id="mg-bar"><div class="mg-bar-info"><div class="mg-bar-count">Разом: <b>+' + V.fmt(pv.total) + '</b> ' + pl(pv.total, 'бал', 'бали', 'балів') + '</div></div>' +
+        '<button class="k-btn k-btn-ghost mg-bar-btn" type="button" data-imact="cancel">Скасувати</button>' +
+        '<button class="k-btn k-btn-primary mg-bar-btn" type="button" data-imact="apply"' + (pv.total ? '' : ' disabled') + '>Нарахувати</button></div>';
+  }
+  function normEq(a, b) { return C.normName(a) === C.normName(b); }
+  function renderImport() {
+    const v = VW.manager, el = v.el;
+    if (!el) return;
+    v.dirty = false;
+    E.form = null;
+    const team = C.team(entryTeam());
+    const mult = C.cfg('points.importMult') || 10, am = C.cfg('points.activatorMult') || 0.65;
+    let html = teamPick() +
+      '<div class="k-section mg-head"><div class="k-eyebrow">Нарахування балів · ' + esc(team ? team.name : '') + '</div><h1 class="k-page-title mg-title">Бали з Excel</h1></div>';
+    if (IM.parsed) html += imPreviewHtml();
+    else {
+      const li = C.lastImport(entryTeam());
+      html += '<div class="k-section"><div class="k-card mg-imp">' +
+        (li ? '<div class="mg-status is-done">' + I('check', 15) + '<span>Останнє: за ' + esc(C.rangeText(li.dates)) + '</span><small>' + esc(new Date(li.at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })) + ', ' + hhmm(li.at) + '</small></div>' :
+          '<div class="mg-status is-wait"><i></i><span>Ще не нараховували</span></div>') +
+        '<label class="k-btn k-btn-primary k-btn-block mg-imp-file">' + I('download', 18) + 'Завантажити таблицю (.xlsx)<input type="file" accept=".xlsx" data-imfile hidden></label>' +
+        '<button class="k-btn k-btn-ghost k-btn-block" type="button" data-imact="paste">' + I('grid', 18) + 'Вставити з Excel</button>' +
+        (C.isDept() ? '' : '<button class="k-btn k-btn-ghost k-btn-block" type="button" data-imact="demo">' + I('sparkle', 18) + 'Демо-таблиця</button>') +
+        '<ul class="mg-imp-help"><li>Перший рядок — дати, перший стовпчик — ПІБ, у клітинках — бали за день.</li>' +
+          '<li>Нараховуються лише дні, яких ще не було: таблицю з 1.11 по 9.11 після 1–7.11 гра порахує тільки за 8.11 і 9.11.</li>' +
+          '<li>Бали × ' + C.fmt1(mult) + '; активаторам × ' + String(am).replace('.', ',') + ' × ' + C.fmt1(mult) + '. Вносьте в понеділок, середу й пʼятницю.</li></ul>' +
+      '</div></div>' + imHistoryHtml();
+    }
+    el.innerHTML = html;
+    el._mgHtml = null;
+  }
+  function imApply() {
+    const rows = imRows().filter(function (r) { return r.op && r.ok; });
+    // запамʼятати вручну обрані ПІБ
+    Object.keys(IM.picks).forEach(function (i) { C.rememberName(IM.parsed.rows[i].name, IM.picks[i] || null); });
+    const res = C.importPoints(rows.map(function (r) { return { opId: r.op.id, days: r.days }; }), { team: entryTeam(), amend: IM.amend });
+    if (res.error) { V.toast('⚠️ ' + esc(res.error), 'danger'); return; }
+    if (!res.applied) { V.toast('Нових балів немає — усе вже нараховано'); C.save(); return; }
+    const n = Object.keys(res.imp.ops).length;
+    IM.parsed = null; IM.picks = {}; IM.amend = false;
+    C.save();
+    haptic([12, 40, 12]);
+    V.toast('📥 Нараховано +' + V.fmt(res.total) + ' ' + pl(res.total, 'бал', 'бали', 'балів') + ' за ' + esc(C.rangeText(res.imp.dates)) + ' · ' + n + ' ' + pl(n, 'людина', 'людини', 'людей'), 'success', 4500);
+    setTimeout(function () { try { V.confetti(50); } catch (e) { /* ignore */ } }, 250);
+    renderEntry();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { /* ignore */ }
+  }
+  // Демо: таблиця для своєї команди з 1-го числа по вчора (частина днів уже нарахована)
+  function imDemo() {
+    const r = V.rng('demo-xlsx-' + C.today());
+    const start = C.today().slice(0, 8) + '01', end = C.yesterday();
+    const dates = [];
+    for (let d = start; d <= end; d = C.addDays(d, 1)) dates.push(d);
+    const grid = [['Группа'].concat(dates.map(function (d) { return Number(d.slice(8)) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4); }))];
+    members().forEach(function (op) {
+      if (op.staff) return;
+      const p = op.name.split(' ');
+      grid.push([(p[1] || '') + ' ' + p[0] + ' Іванович'].concat(dates.map(function () { return r() < 0.2 ? '' : String(Math.round(r() * 900) / 100).replace('.', ','); })));
+    });
+    imLoad(grid, 'демо-таблиця');
+  }
+  function bindImport(el) {
+    el.addEventListener('click', function (e) {
+      const t = e.target && e.target.closest ? e.target.closest('[data-imact]') : null;
+      if (!t || !el.contains(t) || t.disabled) return;
+      switch (t.getAttribute('data-imact')) {
+        case 'paste': imPaste(); break;
+        case 'demo': imDemo(); break;
+        case 'cancel': IM.parsed = null; IM.picks = {}; renderEntry(); break;
+        case 'apply': {
+          const rows = imRows();
+          const pv = C.previewImport(rows.filter(function (r) { return r.ok; }).map(function (r) { return { opId: r.op.id, days: r.days }; }), IM.amend);
+          const big = pv.rows.filter(function (x) { return x.add > 2000; }).length;
+          V.confirm('Нарахувати +' + V.fmt(pv.total) + ' ' + pl(pv.total, 'бал', 'бали', 'балів') + '?',
+            'За ' + esc(C.rangeText(pv.newDates)) + ' · ' + pv.rows.filter(function (x) { return x.add; }).length + ' ' + pl(pv.rows.length, 'людина', 'людини', 'людей') +
+            (big ? '. ⚠️ У ' + big + ' — понад 2 000 за раз, перевірте таблицю.' : '. Оператори одразу отримають Point.'), 'Нарахувати').then(function (ok) { if (ok) imApply(); });
+          break;
+        }
+        default: break;
+      }
+    });
+    el.addEventListener('change', function (e) {
+      const t = e.target;
+      if (!t) return;
+      if (t.hasAttribute && t.hasAttribute('data-imfile')) {
+        const f = t.files && t.files[0];
+        t.value = '';
+        if (!f) return;
+        if (!/\.xlsx$/i.test(f.name)) { V.toast('Потрібен файл .xlsx (у Excel: «Зберегти як» → «Книга Excel»)', 'danger', 5000); return; }
+        readXlsx(f).then(function (grid) { imLoad(grid, f.name); }).catch(function (err) { V.toast('⚠️ ' + esc(err.message || 'Не вдалося прочитати файл'), 'danger', 5000); });
+        return;
+      }
+      if (t.hasAttribute && t.hasAttribute('data-impick')) { IM.picks[t.getAttribute('data-impick')] = t.value; renderEntry(); return; }
+      if (t.hasAttribute && t.hasAttribute('data-imamend')) { IM.amend = !!t.checked; renderEntry(); }
+    });
+  }
+
+  function renderEntry() { renderImport(); }
   // Стара форма «видачі за вчора» (норма дня, проекція, відсотки) — більше не використовується
   function renderEntryOld() {
     const v = VW.manager, el = v.el;
@@ -2106,10 +2407,18 @@
   C.registerView({
     id: 'manager', title: 'Внесення видач', tab: 'Внесення', svg: 'inbox', icon: '📥', order: 5, roles: ['manager'], need: 'enter',
     init: init,
-    mount: function (el) { bindEntry(el); bindPoints(el); mountView('manager', el); },
+    mount: function (el) { bindEntry(el); bindPoints(el); bindImport(el); mountView('manager', el); },
     show: function () { showView('manager'); },
     hide: function () { hideView('manager'); flushSave(); },
-    badge: function () { try { return C.pendingSlots(C.MY_TEAM).length ? '!' : null; } catch (e) { return null; } },
+    // У день нарахувань (пн, ср, пт), поки команда сьогодні ще не вносила таблицю
+    badge: function () {
+      try {
+        const t = C.today();
+        if (C.SLOT_WD.indexOf(C.weekday(t)) < 0) return null;
+        const li = C.lastImport(C.MY_TEAM);
+        return li && new Date(li.at).toLocaleDateString('sv-SE') >= t ? null : '!';
+      } catch (e) { return null; }
+    },
   });
   C.registerView({
     id: 'mgr-requests', title: 'Запити', tab: 'Запити', svg: 'check', icon: '✅', order: 6, roles: ['manager'], need: 'requests',

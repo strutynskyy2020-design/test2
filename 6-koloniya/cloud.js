@@ -532,7 +532,7 @@
       shared.actor = 'me';
     }
     C.useDept({
-      roster: dep.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, name: r.uid === myUid ? user.name : r.name, team: r.team, staff: !!r.staff }; }),
+      roster: dep.roster.map(function (r) { return { id: localId(r.uid), uid: r.uid, name: r.uid === myUid ? user.name : r.name, team: r.team, staff: !!r.staff, activator: !!r.activator }; }),
       teams: dep.teams, me: { team: dep.me.team || team, name: user.name }, today: dep.today,
     });
     deptVersion = dep.version;
@@ -894,12 +894,12 @@
     }
     load();
   }
-  const KIND_NAMES = { operator: 'Оператор', manager: 'Керівник команди', admin: 'Адмін відділу', none: 'Не грає' };
+  const KIND_NAMES = { operator: 'Оператор', activator: 'Активатор', manager: 'Керівник команди', admin: 'Адмін відділу', none: 'Не грає' };
   function teamName(di, slot) { const t = (di.teams || []).find(function (x) { return x.slot === slot; }); return t ? t.name : ''; }
   function roleText(di, id) {
     const p = (di.people || {})[id];
     if (!p) return 'Не грає (чекає підтвердження або заблоковано)';
-    if (p.kind === 'operator') return p.team ? 'Оператор · ' + teamName(di, p.team) : 'Оператор · без команди — не в грі';
+    if (p.kind === 'operator' || p.kind === 'activator') return (p.kind === 'activator' ? 'Активатор' : 'Оператор') + (p.team ? ' · ' + teamName(di, p.team) : ' · без команди — не в грі');
     if (p.kind === 'manager') return 'Керівник' + (p.team ? ' ' + teamName(di, p.team) : ' · оберіть команду');
     return KIND_NAMES[p.kind] || p.kind;
   }
@@ -918,7 +918,7 @@
         return '<option value="' + esc(t.slot) + '"' + (p.team === t.slot ? ' selected' : '') + '>' + esc(t.name) + '</option>';
       }).join('') + '</select></label>' +
       '<button class="k-btn k-btn-primary k-btn-block" type="button" data-u="dept">Зберегти роль і команду</button>' +
-      '<p class="cl-hint cl-hint-left">Оператор — грає й отримує Point за видачі своєї команди. Керівник команди вносить видачі й погоджує призи. Адмін відділу — усе, включно з налаштуваннями. Керівник і адмін з командою теж грають (місто, аукціон, подарунки), але їх не видно в рейтингах і стрічці.</p></div>';
+      '<p class="cl-hint cl-hint-left">Оператор — грає й отримує бали з таблиці. Активатор — те саме, але його бали з таблиці спершу × 0,65 (Адмін → Бали). Керівник команди вносить видачі й погоджує призи. Адмін відділу — усе, включно з налаштуваннями. Керівник і адмін з командою теж грають (місто, аукціон, подарунки), але їх не видно в рейтингах і стрічці.</p></div>';
   }
   function openUser(u, reload, di) {
     di = di || { teams: [], people: {} };
@@ -949,7 +949,7 @@
         const a = b.dataset.u;
         if (a === 'dept') {
           const kind = m.el.querySelector('[data-dk]').value, team = m.el.querySelector('[data-dt]').value;
-          if ((kind === 'operator' || kind === 'manager') && !team) { V.toast('Оберіть команду', 'danger'); return; }
+          if ((kind === 'operator' || kind === 'activator' || kind === 'manager') && !team) { V.toast('Оберіть команду', 'danger'); return; }
           run(function () { return api('PATCH', '/api/admin/users/' + encodeURIComponent(u.id) + '/dept', { kind: kind, team: team || null }); }, '✅ ' + u.name + ': ' + KIND_NAMES[kind] + (team ? ' · ' + teamName(di, team) : ''))
             .then(function () { if (C.cloud && C.cloud.refresh) setTimeout(C.cloud.refresh, 400); });
         } else if (a === 'approve') {

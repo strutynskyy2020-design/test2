@@ -340,7 +340,7 @@ window.Colony.ready(function () {
         '<div class="kl-rs-sub">' + esc(v.text) + '</div>' +
         (m
           ? '<div class="kl-rs-ring">' + ringSvg(Math.min(100, pct / 2)) + '<div class="kl-rs-pct"><span class="kl-rs-num"><b data-pct="' + pct + '">0</b></span><span class="kl-rs-of">' + V.plural(pct, 'бал', 'бали', 'балів') + '</span></div></div>' +
-            '<div class="kl-rs-norm">Нараховано за ' + esc(C.fmtDate(s.date, { weekday: false })) + ' · 1 бал = 1 Point</div>'
+            '<div class="kl-rs-norm">Нараховано за ' + esc(s.range || C.fmtDate(s.date, { weekday: false })) + ' · 1 бал = 1 Point</div>'
           : '<div class="kl-rs-ring kl-rs-off"><div class="kl-rs-pct"><b>🌴</b></div></div>') +
         '<div class="kl-rs-rows">' + rows + '</div>' +
         (lines.length ? '<div class="kl-rs-events">' + first.map(lineHtml).join('') +
@@ -505,9 +505,12 @@ window.Colony.ready(function () {
     const me = C.me(), st = C.opState('me');
     const lv = C.level('me');
     const y = C.yesterday();
-    const lastD = C.slots().filter(function (d) { return C.slotDone(d, C.MY_TEAM); }).pop() || null;   // останнє нарахування моєї команди
-    const waitD = C.pendingSlots(C.MY_TEAM).pop() || null;                                         // день нарахувань, за який ще чекаємо
-    const rec = lastD ? C.day(lastD) : null;
+    // Останнє нарахування моєї команди (таблиця з Excel; раніше — день нарахувань)
+    const li = C.lastImport(C.MY_TEAM);
+    const lastD = li ? li.dates[li.dates.length - 1] : (C.slots().filter(function (d) { return C.slotDone(d, C.MY_TEAM); }).pop() || null);
+    const lastTxt = li ? C.rangeText(li.dates) : (lastD ? shortDate(lastD) : '');
+    const waitD = null;
+    const rec = li ? C.importRecord(li) : (lastD ? C.day(lastD) : null);
     const mine = rec ? rec.entries.me : null;
     const ps = C.state.pendingSummary;
     const t = C.myTeam();
@@ -537,7 +540,7 @@ window.Colony.ready(function () {
       return '<' + (act ? 'button type="button" data-act="' + act + '"' : 'div') + ' class="kl-stat' + (tone ? ' is-' + tone : '') + '"><span class="kl-stat-lbl">' + label + '</span><b class="kl-stat-val">' + val + '</b><span class="kl-stat-sub">' + sub + '</span></' + (act ? 'button' : 'div') + '>';
     };
     const stats = '<div class="kl-stats">' +
-      stat('Останнє', mine ? '+' + V.fmt(mine.pts) : (rec ? pic('dayoff', '🌴', 'g-inline') : '—'), rec ? (mine ? V.plural(mine.pts, 'бал', 'бали', 'балів') + ' · ' + shortDate(lastD) : 'без балів') : 'ще не було', mine ? 'ok' : '') +
+      stat('Останнє', mine ? '+' + V.fmt(mine.pts) : (rec ? pic('dayoff', '🌴', 'g-inline') : '—'), rec ? (mine ? V.plural(mine.pts, 'бал', 'бали', 'балів') + ' · ' + lastTxt : 'без балів') : 'ще не було', mine ? 'ok' : '') +
       stat('Сезон', V.fmt(st.pts || 0), V.plural(st.pts || 0, 'бал', 'бали', 'балів') + ' у рейтингу') +
       stat('Баланс', V.fmt(C.available('me')), 'Point', 'gold', 'wallet') +
     '</div>';

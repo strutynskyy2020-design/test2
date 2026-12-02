@@ -658,7 +658,7 @@ from zoneinfo import ZoneInfo
 
 dept = db.koloniya_dept
 SLOTS = [("sokoly", "ТМ6", "#f59e0b"), ("vovky", "ТМ1", "#38bdf8"), ("vedmedi", "ТМ3", "#22c55e"), ("tyhry", "ТМ7", "#ec4899")]
-KINDS = ("operator", "manager", "admin", "none")
+KINDS = ("operator", "activator", "manager", "admin", "none")   # активатор — оператор, чиї бали з таблиці × 0,65
 WRITER_ROLES = ("deputy", "manager", "admin")
 try:
     KYIV = ZoneInfo("Europe/Kyiv")
@@ -834,8 +834,9 @@ async def dept_people(teams, slots):
                        "legacy": legacy_balance(u.get("balance"))})
     people.sort(key=lambda p: p["name"])
     # Гравці: оператори з командою + керівники й адміни з командою (staff — грають, але не в рейтингах і стрічці)
-    roster = [dict({"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]}, **({"staff": True} if p["kind"] != "operator" else {}))
-              for p in people if p["team"] and p["kind"] in ("operator", "manager", "admin")]
+    roster = [dict({"uid": p["uid"], "name": p["name"], "team": p["team"], "legacy": p["legacy"]},
+                   **({"staff": True} if p["kind"] in ("manager", "admin") else {}), **({"activator": True} if p["kind"] == "activator" else {}))
+              for p in people if p["team"] and p["kind"] in ("operator", "activator", "manager", "admin")]
     staff = [{"uid": p["uid"], "name": p["name"], "kind": p["kind"], "team": p["team"]} for p in people if p["kind"] in ("manager", "admin")]
     return people, roster, staff
 
@@ -857,8 +858,8 @@ async def dept_context(u: dict):
     now = kyiv_now()
     today = now.strftime("%Y-%m-%d")
     me = {"uid": u["id"], "name": u.get("name") or u.get("email", ""), "kind": kind,
-          "team": mep["team"] if mep else None, "operator": kind == "operator" and bool(mep and mep["team"]),
-          "player": bool(mep and mep["team"] and kind in ("operator", "manager", "admin"))}
+          "team": mep["team"] if mep else None, "operator": kind in ("operator", "activator") and bool(mep and mep["team"]),
+          "player": bool(mep and mep["team"] and kind in ("operator", "activator", "manager", "admin"))}
     return {"doc": doc, "data": data, "teams": tl, "roster": roster, "staff": staff, "me": me, "today": today,
             "hm": now.strftime("%H:%M"), "writer": can_write(u, kind, data, today)}
 
@@ -1033,17 +1034,23 @@ def apply_act(data, uid, b, ctx):
         return None
 
     if t == "income":
-        day = (data.get("days") or {}).get(str(b.get("date") or ""))
-        e = day and (day.get("entries") or {}).get(uid)
+        key = str(b.get("date") or "")
+        imp = next((i for i in data.get("imports") or [] if i.get("id") == key), None)   # дохід за завантаження з Excel
+        if imp is not None:
+            got = (imp.get("ops") or {}).get(uid) or 0
+            e = {"coins": got, "pts": got} if got > 0 else None
+        else:
+            day = (data.get("days") or {}).get(key)
+            e = day and (day.get("entries") or {}).get(uid)
         n = amount_of(lo=0)
         if not e or n is None:
-            return "Немає результату за цей день"
+            return "Немає результату за це нарахування"
         paid = data.setdefault("cityPaid", {}).setdefault(uid, [])
-        if b["date"] in paid:
+        if key in paid:
             return None
         cap = round((e.get("coins") or 0) * (cfgv(data, "city.cap") or 100) / 100) if (e.get("pts") or 0) > 0 else 0
         n = min(n, cap)
-        paid.append(b["date"])
+        paid.append(key)
         del paid[:-20]
         st["coins"] = int(st.get("coins") or 0) + n
         st["earned"] = int(st.get("earned") or 0) + n

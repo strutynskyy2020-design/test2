@@ -2303,14 +2303,14 @@
   /* ---------- Картка доходу: число, один рядок статусу, стадія ---------- */
   // Статус останнього нарахування балів моєї команди (дні нарахувань: пн, ср, пт)
   function yesterdayLine() {
-    const d = C.slots().filter(function (x) { return C.slotDone(x, C.MY_TEAM); }).pop();
-    const wait = C.pendingSlots(C.MY_TEAM).pop();
-    const sd = function (x) { return C.fmtDate(x, { weekday: false }); };
-    if (!d) return { tone: 'wait', ico: '⏳', text: wait ? 'Чекаємо бали за ' + sd(wait) : 'Нарахувань ще не було' };
+    const li = C.lastImport ? C.lastImport(C.MY_TEAM) : null;
+    const d = li ? li.dates[li.dates.length - 1] : C.slots().filter(function (x) { return C.slotDone(x, C.MY_TEAM); }).pop();
+    const sd = function (x) { return li && x === d ? 'за ' + C.rangeText(li.dates) : C.fmtDate(x, { weekday: false }); };
+    if (!d) return { tone: 'wait', ico: '⏳', text: 'Нарахувань ще не було — керівник вносить таблицю в пн, ср, пт' };
     const e = st.incomeLog.slice().reverse().find(function (x) { return x.d === d; });
     if (e && e.st === 'paid' && e.amt > 0) return { tone: 'ok', ico: '✅', text: sd(d) + ' · +' + P(e.amt) };
     if (e && e.st === 'paid') return { tone: 'none', ico: '🏗️', text: sd(d) + ' · ще немає доходу' };
-    const rec = C.day(d);
+    const rec = li ? C.importRecord(li) : C.day(d);
     const mine = rec && rec.entries ? rec.entries.me : null;
     if (!mine) return { tone: 'none', ico: '🌴', text: sd(d) + ' · без балів' };
     return { tone: 'ok', ico: '✅', text: sd(d) + ' · +' + fmt(mine.pts) + ' балів' };
@@ -2854,7 +2854,7 @@
       if (amt > 0) {
         st.incomeTotal += amt;
         st.lastIncome = { date: date, amt: amt, per: per, seen: false };
-        if (C.cityIncome) C.cityIncome(date, amt); else C.addCoins('me', amt, 'Дохід міста');
+        if (C.cityIncome) C.cityIncome(e.importId || date, amt); else C.addCoins('me', amt, 'Дохід міста');
         C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за нарахування +' + fmt(mine.pts) + '.' +
           (entry.capped ? ' Це ліміт: місто дає не більше, ніж ви заробили самі.' : '') });
       } else {

@@ -3,8 +3,9 @@
    Глобальний об'єкт: window.Colony  (UI-хелпери — у window.VPDK з ../shared/common.js)
 
    ЯК ПРАЦЮЄ ГРА
-   • Керівник команди вносить БАЛИ кожному оператору в понеділок, середу й пʼятницю («дні нарахувань»).
-     Не встиг — вносить пізніше, поки триває сезон. Норми, відсотків, проекції й серій немає.
+   • Керівник команди завантажує таблицю з Excel (ПІБ × дні) — у пн, ср, пт або будь-коли пізніше.
+     Нараховуються лише дні, яких ще не було; бали × 10 (активаторам спершу × 0,65). Colony.importPoints.
+     Норми, відсотків, проекції й серій немає.
    • Внесені бали = Point (1:1) + бали сезону (рейтинг) + досвід + паливо команди в експедиції.
    • Кожна команда вносить свої бали окремо — чекати інших не треба. Виправити — внести ще раз.
    • Point витрачаються в Місті та на Аукціоні (ставки — усім, елітні лоти — топ-10 сезону).
@@ -168,7 +169,7 @@
     d.roster.forEach(function (r) {
       const name = String(r.name || '').trim() || 'Оператор';
       const o = { id: r.id, name: name, first: name.split(/\s+/)[0], short: shortOf(name), avatar: AVATARS[hashStr(r.uid || r.id) % AVATARS.length],
-        team: r.team, baseTeam: r.team, skill: 1, isMe: r.id === 'me', staff: !!r.staff };
+        team: r.team, baseTeam: r.team, skill: 1, isMe: r.id === 'me', staff: !!r.staff, activator: !!r.activator };
       OPERATORS.push(o);
       OP_BY_ID[o.id] = o;
     });
@@ -271,6 +272,8 @@
     if (!st.personal || typeof st.personal !== 'object') st.personal = {};   // спільний відділ: мої позначки (що вже бачив)
     if (!st.teamDays || typeof st.teamDays !== 'object') st.teamDays = {};   // спільний відділ: внесене командами { date: { team: {...} } }
     if (!st.legacy || typeof st.legacy !== 'object') st.legacy = {};         // перенесення балів зі старої версії { opId: {from, to} }
+    if (!Array.isArray(st.imports)) st.imports = [];                         // завантаження з Excel [{ id, at, by, teams, dates, ops: {opId: бали} }]
+    if (!st.nameMap || typeof st.nameMap !== 'object') st.nameMap = {};      // ПІБ з Excel → opId (коли керівник обрав людину вручну)
   }
   // Демо: одна колега вже має роль заступника в ТМ6
   function seedRoles() {
@@ -440,6 +443,189 @@
     rec.at = now; rec.by = by;
     return rec;
   }
+  /* ---------- Бали з Excel ----------
+     Таблиця: ПІБ × дні (сирі бали, напр. 4,94). Бали = сирі × importMult (10); активатору спершу × activatorMult (0,65).
+     День, який людині вже нараховано, пропускаємо (amend: true — виправити, якщо в таблиці інше число).
+     Лише поточний сезон і не пізніше сьогодні. Одне завантаження = один запис S.imports (для «Нарахування балів» у операторів). */
+  function rawToPts(raw, op) {
+    const v = Number(raw);
+    if (!(v > 0)) return 0;
+    const m = (cfg('points.importMult') || 10) * (op && op.activator ? (cfg('points.activatorMult') || 0.65) : 1);
+    return Math.max(0, Math.min(ECON.ENTRY_MAX, Math.round(v * m)));
+  }
+  function revertEntry(op, date, rec) {
+    const st = S.ops[op.id], old = rec.entries[op.id];
+    if (!st || !old) return;
+    st.coins = Math.max(st.reserved || 0, st.coins - old.coins);
+    st.earned = Math.max(0, (st.earned || 0) - old.coins);
+    st.pts -= old.pts; st.allPts -= old.pts; st.issues -= old.i; st.worked -= 1;
+    if (S.teams[op.team]) S.teams[op.team].pts -= old.pts;
+    st.hist = st.hist.filter(function (h) { return h.d !== date; });
+    delete rec.entries[op.id];
+  }
+  function creditEntry(op, date, rec, pts) {
+    const st = S.ops[op.id];
+    st.coins += pts; st.earned = (st.earned || 0) + pts; st.pts += pts; st.allPts += pts; st.issues += pts; st.worked += 1;
+    st.best = Math.max(st.best || 0, pts);
+    st.hist.push({ d: date, eff: null, pts: pts });
+    st.hist.sort(byDate);
+    if (st.hist.length > 12) st.hist.shift();
+    if (S.teams[op.team]) S.teams[op.team].pts += pts;
+    rec.entries[op.id] = { i: pts, eff: null, pts: pts, coins: pts, mult: 1 };
+  }
+  // Попередній перегляд (нічого не змінює). rows: [{ opId, days: { 'YYYY-MM-DD': сирі бали } }]
+  // → { rows: [{ opId, add, newDays, skipDays, changed }], dates, newDates, total, changedN, outside }
+  function previewImport(rows, amend) {
+    const out = { rows: [], dates: {}, newDates: {}, oldDates: {}, total: 0, changedN: 0, outside: {} };
+    (rows || []).forEach(function (r) {
+      const op = OP_BY_ID[r.opId];
+      const row = { opId: r.opId, add: 0, newDays: 0, skipDays: 0, changed: 0 };
+      if (op) Object.keys(r.days || {}).forEach(function (d) {
+        const pts = rawToPts(r.days[d], op);
+        if (!pts) return;
+        if (monthKey(d) !== S.season || d > S.date) { out.outside[d] = true; return; }
+        out.dates[d] = true;
+        const old = S.days[d] && S.days[d].entries ? S.days[d].entries[op.id] : null;
+        if (old) {
+          if (old.pts !== pts) { row.changed++; out.changedN++; if (amend) { row.add += pts - old.pts; out.newDates[d] = true; return; } }
+          row.skipDays++; out.oldDates[d] = true;
+          return;
+        }
+        row.add += pts; row.newDays++; out.newDates[d] = true;
+      });
+      out.total += row.add;
+      out.rows.push(row);
+    });
+    out.dates = Object.keys(out.dates).sort();
+    out.newDates = Object.keys(out.newDates).sort();
+    out.oldDates = Object.keys(out.oldDates).sort();
+    out.outside = Object.keys(out.outside).sort();
+    return out;
+  }
+  function rangeText(dates) {
+    if (!dates || !dates.length) return '';
+    const sd = function (d) { return Number(d.slice(8)) + '.' + d.slice(5, 7); };
+    return dates.length === 1 ? sd(dates[0]) : sd(dates[0]) + '–' + sd(dates[dates.length - 1]);
+  }
+  function importPoints(rows, opts) {
+    const o = opts || {};
+    if (!can('enter')) return { error: 'Немає прав на нарахування' };
+    const byName = o.by === 'auto' ? 'Демо' : actorName();
+    const now = Date.now();
+    const before = { rank: rankOf('me'), teamPct: teamPct(MY_TEAM), coins: S.ops.me.coins, act: actBefore() };
+    const perOp = {}, dates = {}, teams = {};
+    let n = 0;
+    (rows || []).forEach(function (r) {
+      const op = OP_BY_ID[r.opId];
+      if (!op || !S.ops[op.id]) return;
+      if (o.team && rights() !== 'admin' && op.team !== o.team) return;   // керівник — лише своя команда
+      Object.keys(r.days || {}).forEach(function (d) {
+        const pts = rawToPts(r.days[d], op);
+        if (!pts || monthKey(d) !== S.season || d > S.date) return;
+        const rec = S.days[d] || (S.days[d] = { date: d, norm: 0, normAuto: 0, by: byName, at: now, entries: {}, teams: {} });
+        if (!rec.teams) rec.teams = {};
+        const old = rec.entries[op.id];
+        if (old && (!o.amend || old.pts === pts)) return;
+        if (old) revertEntry(op, d, rec);
+        creditEntry(op, d, rec, pts);
+        perOp[op.id] = (perOp[op.id] || 0) + pts - (old ? old.pts : 0);
+        rec.teams[op.team] = { by: byName, at: now };
+        rec.at = now;
+        dates[d] = true; teams[op.team] = true; n++;
+      });
+    });
+    if (!n) return { applied: 0, total: 0 };
+    const dl = Object.keys(dates).sort();
+    const tl = Object.keys(teams);
+    let total = 0;
+    Object.keys(perOp).forEach(function (id) { total += perOp[id]; });
+    const imp = { id: 'i' + S.seq++ + '-' + now.toString(36), at: now, by: byName, teams: tl, dates: dl, ops: perOp, total: total };
+    S.imports.unshift(imp);
+    if (S.imports.length > 60) S.imports.length = 60;
+    // Запис-«нарахування» для модулів (місто, експедиція, підсумок): сума кожного за це завантаження
+    const rec = importRecord(imp);
+    const mine = perOp.me > 0 ? rec.entries.me : (OP_BY_ID.me && tl.indexOf(OP_BY_ID.me.team) >= 0 ? null : undefined);
+    S.phase = 'entered';
+    currentSummary = {
+      date: rec.date, range: rangeText(dl), norm: 0, mine: mine || null, importId: imp.id,
+      rankBefore: before.rank, rankAfter: null, teamBefore: before.teamPct, teamAfter: null, lines: [], checkpoints: [],
+    };
+    TEAMS.forEach(function (t) { checkCheckpoints(t.id, false); });
+    botRequests(rec.date);
+    const tn = tl.map(function (id) { return (TEAMS.find(function (t) { return t.id === id; }) || {}).name; }).join(', ');
+    addFeed('📥', tn + ': нараховано бали за ' + rangeText(dl) + ' (+' + V.fmt(total) + ')', { kind: 'system' });
+    activityFeed(rec, before.act, tl.length === 1 ? tl[0] : null);
+    emit('day:entered', { date: rec.date, record: rec, mine: mine, summary: currentSummary, team: tl.length === 1 ? tl[0] : null, notMine: mine === undefined, importId: imp.id });
+    currentSummary.rankAfter = rankOf('me');
+    currentSummary.teamAfter = teamPct(MY_TEAM);
+    currentSummary.coinsTotal = S.ops.me.coins - before.coins;
+    const summary = currentSummary;
+    currentSummary = null;
+    journal({ kind: 'entry', icon: '📥', text: tn + ': бали з Excel за ' + rangeText(dl) + ' · ' + Object.keys(perOp).length + ' ' + V.plural(Object.keys(perOp).length, 'людина', 'людини', 'людей') + ' · +' + V.fmt(total) });
+    if (mine !== undefined && !(DEPT && isPhantom())) {
+      if (DEPT) S.personal.seenAt = Math.max(S.personal.seenAt || 0, now);
+      inboxAdd(mine ? '📈' : '🌴', mine ? 'Нараховано за ' + rangeText(dl) + ': +' + V.fmt(mine.pts) + ' ' + V.plural(mine.pts, 'бал', 'бали', 'балів') : 'За ' + rangeText(dl) + ' балів не нараховано', { title: 'Нарахування балів' });
+      S.pendingSummary = mine ? summary : null;
+    }
+    save(); emit('change');
+    return { applied: n, total: total, imp: imp, summary: summary };
+  }
+  // Для модулів: одне завантаження як «день» — сума кожного (дата = останній день у таблиці)
+  function importRecord(imp) {
+    const entries = {};
+    Object.keys(imp.ops).forEach(function (id) { const v = imp.ops[id]; entries[id] = v > 0 ? { i: v, eff: null, pts: v, coins: v, mult: 1 } : null; });
+    return { date: imp.dates[imp.dates.length - 1], norm: 0, normAuto: 0, by: imp.by, at: imp.at, entries: entries, importId: imp.id };
+  }
+  function lastImport(teamId) { return (S.imports || []).find(function (i) { return !teamId || i.teams.indexOf(teamId) >= 0; }) || null; }
+  function imports(teamId) { return (S.imports || []).filter(function (i) { return !teamId || i.teams.indexOf(teamId) >= 0; }); }
+  // ПІБ з Excel → оператор. «Прізвище Імʼя По батькові» проти «Імʼя Прізвище» в акаунті — порядок слів не важливий
+  function normName(x) {
+    return String(x || '').toLowerCase().replace(/[ʼ'’`ʹ‘]/g, '').replace(/ё/g, 'е').replace(/[^a-zа-яіїєґ\s-]/gi, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function matchName(name) {
+    const n = normName(name);
+    if (!n) return null;
+    if (S.nameMap[n] && OP_BY_ID[S.nameMap[n]]) return { op: OP_BY_ID[S.nameMap[n]], how: 'map' };
+    const words = n.split(' ');
+    const pool = OPERATORS;
+    const exact = pool.filter(function (o) { return normName(o.name) === n; });
+    if (exact.length === 1) return { op: exact[0], how: 'exact' };
+    const all = pool.filter(function (o) { const w = normName(o.name).split(' ').filter(Boolean); return w.length >= 2 && w.every(function (x) { return words.indexOf(x) >= 0; }); });
+    if (all.length === 1) return { op: all[0], how: 'words' };
+    const sur = pool.filter(function (o) { return normName(o.name).split(' ').indexOf(words[0]) >= 0; });
+    if (sur.length === 1) return { op: sur[0], how: 'surname' };
+    return null;
+  }
+  function rememberName(name, opId) {
+    const n = normName(name);
+    if (!n) return;
+    if (opId) S.nameMap[n] = opId; else delete S.nameMap[n];
+  }
+  // Спільний відділ: нові завантаження моєї команди → «Нарахування балів» (не більше 3)
+  function observeImport(imp) {
+    const p = S.personal;
+    const rec = importRecord(imp);
+    const mine = rec.entries.me || null;
+    currentSummary = {
+      date: rec.date, range: rangeText(imp.dates), norm: 0, mine: mine, team: MY_TEAM, importId: imp.id,
+      rankBefore: p.rank || rankOf('me'), rankAfter: null, teamBefore: typeof p.teamPct === 'number' ? p.teamPct : teamPct(MY_TEAM), teamAfter: null,
+      lines: [], checkpoints: [],
+    };
+    emit('day:entered', { date: rec.date, record: rec, mine: mine, summary: currentSummary, observed: true, team: MY_TEAM, importId: imp.id });
+    currentSummary.rankAfter = rankOf('me');
+    currentSummary.teamAfter = teamPct(MY_TEAM);
+    currentSummary.coinsTotal = mine ? mine.coins : 0;
+    const summary = currentSummary;
+    currentSummary = null;
+    p.seenAt = Math.max(p.seenAt || 0, imp.at); p.rank = summary.rankAfter; p.teamPct = summary.teamAfter;
+    if (mine) {
+      inboxAdd('📈', 'Нараховано за ' + rangeText(imp.dates) + ': +' + V.fmt(mine.pts) + ' ' + V.plural(mine.pts, 'бал', 'бали', 'балів'), { title: 'Нарахування балів' });
+      S.pendingSummary = summary;
+    }
+    save(); emit('change');
+    return summary;
+  }
+
   /* ---------- Дні нарахувань: Пн / Ср / Пт поточного сезону ---------- */
   function isSlot(d) { return SLOT_WD.indexOf(weekday(d)) >= 0 && !isHoliday(d); }
   function slots() {
@@ -1281,10 +1467,13 @@
     const p = S.personal;
     const days = Object.keys(S.days);
     if (!p.seenAt) {   // уперше — старе не показуємо
-      p.seenAt = Math.max.apply(null, [1].concat(days.map(function (d) { return myBatchAt(S.days[d]); })));
+      p.seenAt = Math.max.apply(null, [1].concat(days.map(function (d) { return myBatchAt(S.days[d]); }), (S.imports || []).map(function (i) { return i.at; })));
       p.rank = rankOf('me'); p.teamPct = teamPct(MY_TEAM); save();
       return 0;
     }
+    const imps = (S.imports || []).filter(function (i) { return i.at > p.seenAt && (i.ops.me !== undefined || i.teams.indexOf(MY_TEAM) >= 0); })
+      .sort(function (a, b) { return a.at - b.at; }).slice(-3);
+    if (imps.length) { imps.forEach(observeImport); return imps.length; }
     const fresh = days.filter(function (d) { return myBatchAt(S.days[d]) > p.seenAt; })
       .sort(function (a, b) { return myBatchAt(S.days[a]) - myBatchAt(S.days[b]); }).slice(-3);
     fresh.forEach(observeDay);
@@ -1648,17 +1837,11 @@
     return p.title + ' — ' + who;
   }
   defineSettings({
-    id: 'points', title: 'Бали', icon: 'coins', order: 10, sub: 'Point за день, серії, подяки, подарунки',
+    id: 'points', title: 'Бали', icon: 'coins', order: 10, sub: 'Множники з Excel, подяки, ліміти, подарунки',
     groups: [
-      { title: 'Point за день', fields: [
-        { key: 'points.per100', label: 'За 100% результату', type: 'int', def: 100, min: 10, max: 500, step: 10, unit: 'Point' },
-        { key: 'points.cap', label: 'Максимум за день', type: 'int', def: 250, min: 50, max: 1000, step: 10, unit: 'Point' },
-      ] },
-      { title: 'Серії (дні поспіль ≥ 100%)', fields: [
-        { key: 'points.s1d', label: 'Перша серія', short: 'Перша серія', type: 'int', def: 3, min: 2, max: 10, step: 1, unit: 'днів' },
-        { key: 'points.s1m', label: 'Множник першої серії', type: 'mult', def: 1.1, min: 1, max: 2, step: 0.05 },
-        { key: 'points.s2d', label: 'Друга серія', short: 'Друга серія', type: 'int', def: 5, min: 3, max: 20, step: 1, unit: 'днів' },
-        { key: 'points.s2m', label: 'Множник другої серії', type: 'mult', def: 1.2, min: 1, max: 3, step: 0.05 },
+      { title: 'Бали з Excel', note: 'Бали з таблиці множаться на це число. Активаторам (вони технічно отримують більше) — спершу на свій множник.', fields: [
+        { key: 'points.importMult', label: 'Множник балів', hint: '4,94 у таблиці × 10 = 49 балів', type: 'mult', def: 10, min: 1, max: 100, step: 1 },
+        { key: 'points.activatorMult', label: 'Множник активатора', hint: 'спершу × це, потім × множник балів', type: 'mult', def: 0.65, min: 0.1, max: 2, step: 0.05 },
       ] },
       { title: 'Подяки керівника', fields: [
         { key: 'kudos.max', label: 'Подяк на день', type: 'int', def: 3, min: 0, max: 15, step: 1 },
@@ -1676,16 +1859,12 @@
       ] },
     ],
     validate: function (get) {
-      if (get('points.cap') < get('points.per100')) return 'Максимум за день має бути не менший, ніж Point за 100%';
-      if (get('points.s2d') <= get('points.s1d')) return 'Друга серія має бути довшою за першу';
-      if (get('points.s2m') < get('points.s1m')) return 'Множник другої серії має бути не менший за першу';
+
       if (get('gifts.day') < get('gifts.min') || get('gifts.month') < get('gifts.min')) return 'Ліміти подарунків мають бути не менші за мінімальний подарунок';
       return null;
     },
     apply: function (c) {
-      ECON.POINTS_PER_100 = c('points.per100');
-      ECON.POINTS_CAP = c('points.cap');
-      ECON.STREAK = [{ days: c('points.s2d'), mult: c('points.s2m') }, { days: c('points.s1d'), mult: c('points.s1m') }];
+
     },
   });
   defineSettings({
@@ -1870,7 +2049,8 @@
     ECON: ECON, TEAMS: TEAMS, get MY_TEAM() { return MY_TEAM; }, OPERATORS: OPERATORS, PRIZES: PRIZES, CHECKPOINTS: CHECKPOINTS,
     // спільний відділ
     useDept: useDept, isDept: isDept, isPhantom: isPhantom, setMyTeam: setMyTeam, isStaff: function (id) { const o = OP_BY_ID[id || 'me']; return !!(o && o.staff); }, setOpHook: setOpHook, catchUp: catchUp, closeDay: closeDay,
-    observeNew: observeNew, notifyOp: notifyOp, slots: slots, slotDone: slotDone, slotInfo: slotInfo, pendingSlots: pendingSlots, slotStatus: slotStatus, isSlot: isSlot, canEnterSlot: canEnterSlot, SLOT_WD: SLOT_WD, teamDay: teamDay, teamDayStatus: teamDayStatus, submitTeamDay: submitTeamDay, forceTeamDay: forceTeamDay, takeMail: takeMail, migrateLegacy: migrateLegacy, cityIncome: cityIncome,
+    observeNew: observeNew, notifyOp: notifyOp, importPoints: importPoints, previewImport: previewImport, matchName: matchName, rememberName: rememberName,
+    normName: normName, lastImport: lastImport, imports: imports, rangeText: rangeText, rawToPts: rawToPts, importRecord: importRecord, slots: slots, slotDone: slotDone, slotInfo: slotInfo, pendingSlots: pendingSlots, slotStatus: slotStatus, isSlot: isSlot, canEnterSlot: canEnterSlot, SLOT_WD: SLOT_WD, teamDay: teamDay, teamDayStatus: teamDayStatus, submitTeamDay: submitTeamDay, forceTeamDay: forceTeamDay, takeMail: takeMail, migrateLegacy: migrateLegacy, cityIncome: cityIncome,
     dept: function () { return DEPT; },
     op: function (id) { return OP_BY_ID[id]; }, me: function () { return OP_BY_ID.me; },
     team: function (id) { return TEAMS.find(function (t) { return t.id === id; }); },

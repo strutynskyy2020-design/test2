@@ -115,7 +115,7 @@
         }).join('') : '<span class="ad-empty">Свят немає</span>') + '</div>' +
         '<div class="ad-date-add"><input class="mg-input" type="date" data-dateinp="' + f.key + '" aria-label="Нове свято"><button class="k-btn k-btn-ghost k-btn-sm" type="button" data-adddate="' + f.key + '">' + I('plus', 16) + 'Додати</button></div></div>';
     } else {
-      const shown = f.type === 'mult' ? '×' + C.fmt1(v) : V.fmt(v);
+      const shown = f.type === 'mult' ? '×' + String(Math.round(v * 100) / 100).replace('.', ',') : V.fmt(v);
       ctl = '<div class="ad-step"><button class="ad-step-btn" type="button" data-step="' + f.key + '" data-d="-1" aria-label="Менше"' + (v <= f.min ? ' disabled' : '') + '>' + I('minus', 18) + '</button>' +
         '<input class="ad-num" type="text" inputmode="decimal" data-num="' + f.key + '" value="' + esc(shown) + '" aria-label="' + esc(f.label) + '">' +
         '<button class="ad-step-btn is-plus" type="button" data-step="' + f.key + '" data-d="1" aria-label="Більше"' + (v >= f.max ? ' disabled' : '') + '>' + I('plus', 18) + '</button></div>' +
@@ -301,7 +301,7 @@
       if (r.res) sub.push('ще ' + V.fmt(r.res) + ' у ставках');
       if (r.lg && r.lg.from) sub.push('перенесено ' + V.fmt(r.lg.from) + ' → ' + V.fmt(r.lg.to));
       return '<button class="k-row ad-person ad-bal" type="button" data-bal="' + esc(r.op.id) + '">' + frame(r.op, 38) +
-        '<div class="k-row-main"><div class="k-row-title">' + esc(r.op.name) + (r.op.staff ? ' <small class="ad-me-tag">керівник</small>' : '') + '</div>' +
+        '<div class="k-row-main"><div class="k-row-title">' + esc(r.op.name) + (r.op.staff ? ' <small class="ad-me-tag">керівник</small>' : '') + (r.op.activator ? ' <small class="ad-me-tag">активатор</small>' : '') + '</div>' +
           '<div class="k-row-sub">' + esc(sub.join(' · ')) + '</div></div>' +
         '<div class="ad-bal-side"><b>' + V.fmt(r.coins - r.res) + '</b><small>Point</small></div></button>';
     }).join('') + '</div></div>';
