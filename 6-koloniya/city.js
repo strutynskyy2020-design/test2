@@ -10,10 +10,9 @@
 
    БАЛАНС (грудень 2026): середній оператор — 1300 балів за місяць (поганий — 900, топ — 1700).
    • Усе місто (усі будівлі на макс. рівні) ≈ 1315 Point — такий гравець збудує його до ~20 числа.
-   • Дохід міста — до 40% власних балів (city.cap): разом з експедицією ≈ 2000 Point за місяць, не більше.
+   • Дохід міста — без ліміту від власних балів (8.12.2026 ліміт 40% прибрано на прохання відділу).
 
    ЗАПОБІЖНИКИ ІНФЛЯЦІЇ
-   • дохід міста за нарахування ≤ 40% Point, які оператор заробив сам (INCOME_CAP);
    • кожна наступна копія дохідної будівлі дорожча на 30% (COPY_MARKUP); ліміти копій;
    • кулдауни бонусних будівель.
 
@@ -112,7 +111,6 @@
   const NAME_IDEAS = ['Затишне', 'Сонячне', 'Нова Колонія', 'Зоряне', 'Калинове'];
 
   let COPY_MARKUP = 0.3;   // кожна наступна копія дохідної будівлі дорожча на 30%
-  let INCOME_CAP = 0.4;    // дохід міста за нарахування ≤ 40% Point, які оператор заробив сам
 
   function levels(type) { return B[type].cost.length; }
   function glyph(type, lvl) { const ic = B[type].icons; return ic[Math.min(ic.length, lvl || 1) - 1]; }
@@ -1137,14 +1135,6 @@
     return b.kind === 'income' && n ? Math.round(b.cost[0] * (1 + COPY_MARKUP * n) / 5) * 5 : b.cost[0];
   }
   function spentOf(p) { return Math.max(0, num(p.spent, 0)); }
-  // Ліміт доходу міста за робочий день: INCOME_CAP (40%) від балів, які оператор зазвичай заробляє сам за день
-  function ownDaily() {
-    const s = C.opState('me');
-    const h = s.hist.slice(-5);
-    if (!h.length) return 25;
-    const avg = h.reduce(function (a, x) { return a + x.pts; }, 0) / h.length;
-    return Math.max(5, Math.round(avg * INCOME_CAP));
-  }
   function inSeason(b) { return !b.seasonal || b.seasonal.indexOf(Number(C.today().slice(5, 7))) >= 0; }
 
   /* ---------- Звʼязок з експедицією ---------- */
@@ -2337,13 +2327,9 @@
   function incomeHTML(info) {
     const y = yesterdayLine();
     const has = info.income > 0;
-    const own = ownDaily();
-    const capped = has && info.income > own;   // запобіжник: не більше 40% від того, що оператор заробляє сам
-    const capText = 'Ліміт: будівлі могли б дати +' + P(info.income) + ', але місто платить до ' + Math.round(INCOME_CAP * 100) + '% від ваших власних балів';
     return '<section class="k-card k-card-gold ct-inc" aria-label="Дохід міста">' +
       '<div class="k-eyebrow">Дохід міста · за робочий день</div>' +
-      '<div class="ct-inc-big"><b class="k-stat-val' + (has ? ' gold' : '') + '">' + (capped ? '≈+' : has ? '+' : '') + fmt(capped ? own : info.income) + '</b><span>Point/день</span>' +
-        (capped ? '<span class="k-chip k-chip-warn ct-cap" title="' + esc(capText) + '" aria-label="' + esc(capText) + '">ліміт</span>' : '') + '</div>' +
+      '<div class="ct-inc-big"><b class="k-stat-val' + (has ? ' gold' : '') + '">' + (has ? '+' : '') + fmt(info.income) + '</b><span>Point/день</span></div>' +
       '<div class="ct-inc-y is-' + y.tone + '"><span class="ct-inc-y-ico" aria-hidden="true">' + y.ico + '</span><span>' + esc(y.text) + '</span></div>' +
       stageRowHTML(info) +
     '</section>';
@@ -3052,23 +3038,14 @@
       const per = {};
       let pot = 0;
       st.plots.forEach(function (p, i) { if (!p) return; const v = plotIncome(p, info.mult) * nd; if (v > 0) { per[i] = v; pot += v; } });
-      // Запобіжник: місто дає не більше INCOME_CAP (40%) від балів, які оператор заробив сам за ці дні
-      const cap = Math.max(0, Math.round((mine.coins || 0) * INCOME_CAP));
-      let amt = pot;
-      if (pot > cap) {
-        amt = 0;
-        Object.keys(per).forEach(function (i) { per[i] = Math.floor(per[i] * cap / pot); amt += per[i]; });
-        const top = Object.keys(per).sort(function (a, b) { return per[b] - per[a]; })[0];
-        if (top !== undefined) { per[top] += cap - amt; amt = cap; }
-      }
+      const amt = pot;   // без ліміту: скільки дають будівлі × робочі дні
       Object.keys(per).forEach(function (i) { if (!per[i]) delete per[i]; else st.plots[i].earned = (st.plots[i].earned || 0) + per[i]; });
-      entry = { d: date, st: 'paid', amt: amt, pts: mine.pts, pot: pot, capped: pot > amt, days: nd };
+      entry = { d: date, st: 'paid', amt: amt, pts: mine.pts, pot: pot, days: nd };
       if (amt > 0) {
         st.incomeTotal += amt;
         st.lastIncome = { date: date, amt: amt, per: per, seen: false };
         if (C.cityIncome) C.cityIncome(e.importId || date, amt); else C.addCoins('me', amt, 'Дохід міста');
-        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за ' + nd + ' ' + plural(nd, 'робочий день', 'робочі дні', 'робочих днів') + '.' +
-          (entry.capped ? ' Це ліміт: місто дає до ' + Math.round(INCOME_CAP * 100) + '% від ваших власних балів.' : '') });
+        C.addSummaryLine({ icon: '🏙️', html: 'Місто «' + esc(st.name) + '» принесло <b>+' + fmt(amt) + ' Point</b> — за ' + nd + ' ' + plural(nd, 'робочий день', 'робочі дні', 'робочих днів') + '.' });
       } else {
         C.addSummaryLine({ icon: '🏙️', html: 'У місті ще немає дохідних будівель — збудуйте Будинок або Сад, і кожне нарахування балів приноситиме ще й дохід.' });
       }
@@ -3173,7 +3150,6 @@
       { title: 'Загальне', fields: [
         { key: 'city.markup', label: 'Кожна наступна копія дорожча на', short: 'Націнка за копію', type: 'int', def: 30, min: 0, max: 200, step: 5, unit: '%' },
         { key: 'city.thanks', label: 'Подяка за місто', short: 'Подяка за місто', hint: 'Point з балансу того, хто дякує, — власнику міста; 0 — вимкнено', type: 'int', def: 20, min: 0, max: 200, step: 5, unit: 'Point' },
-        { key: 'city.cap', label: 'Дохід міста — до', short: 'Ліміт доходу міста', hint: '% від балів, які людина заробила сама (40% — разом з експедицією ≈ 2000 за місяць при 1300 балах)', type: 'int', def: 40, min: 10, max: 300, step: 5, unit: '%' },
       ] },
       { title: 'Стадії міста', fields: [1, 2, 3].reduce(function (a, i) {
         a.push({ key: 'city.stage.' + i + '.dev', label: STAGES[i].icon + ' ' + STAGES[i].name + ': розвиток від', short: STAGES[i].name + ' · поріг', type: 'int', def: STAGES[i].dev, min: 10, max: 5000, step: 10 });
@@ -3194,7 +3170,6 @@
     },
     apply: function (c) {
       COPY_MARKUP = c('city.markup') / 100;
-      INCOME_CAP = c('city.cap') / 100;
       [1, 2, 3].forEach(function (i) { STAGES[i].dev = c('city.stage.' + i + '.dev'); STAGES[i].bonus = c('city.stage.' + i + '.bonus') / 100; });
       ORDER.forEach(function (type) {
         const b = B[type], d = DEF_B[type];

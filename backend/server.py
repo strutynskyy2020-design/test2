@@ -706,7 +706,7 @@ PRIZES = {
 }
 CFG_DEF = {
     "gifts.on": True, "gifts.min": 10, "gifts.day": 100, "gifts.month": 300, "gifts.team": False,
-    "city.cap": 40, "city.thanks": 20, "schedule.close": "18:30",
+    "city.thanks": 20, "schedule.close": "18:30",
     "auc.stepPct": 10, "auc.stepMin": 10, "auc.buyWeek": 1, "auc.buy.break10": 100, "auc.buy.break15": 140,
     "auc.accEff": 100, "auc.accDays": 5, "auc.elite": 10,
 }
@@ -1046,6 +1046,25 @@ def add_request(data, uid, prize, source, note):
 
 THANKS_DAY = 5   # подяк за місто на день від однієї людини
 
+# Дохідні будівлі міста (як у city.js): максимум копій і дохід на рівнях 1–3. Адмін може змінити це в налаштуваннях
+CITY_INC = {"house": (2, (1, 2, 3)), "garden": (2, (1, 2, 3)), "workshop": (1, (1, 2, 3)), "market": (1, (2, 3, 4)),
+            "greenhouse": (1, (2, 3, 5)), "mine": (1, (2, 4, 5))}
+
+
+def city_day_max(data) -> int:
+    """Найбільший можливий дохід міста за робочий день: усі дохідні будівлі на максимумі + найбільший бонус стадії."""
+    def num(key, d):
+        try:
+            return float(cfgv(data, key) if cfgv(data, key) is not None else d)
+        except (TypeError, ValueError):
+            return float(d)
+    bonus = max(num(f"city.stage.{i}.bonus", (5, 10, 15)[i - 1]) for i in (1, 2, 3)) / 100
+    total = 0
+    for t, (mx, inc) in CITY_INC.items():
+        top = max(num(f"city.b.{t}.inc.{i}", inc[i]) for i in range(3))
+        total += int(num(f"city.b.{t}.max", mx)) * math.ceil(top * (1 + bonus))
+    return max(1, int(total))
+
 # ────────────────────────────────────────────────────────────────────────
 # Аукціон веде сервер (а не пристрій керівника, який може бути закритий):
 #   • лот закривається у свій час (closeDate + closeTime, за Києвом): лідер платить, запит на приз — керівнику;
@@ -1252,8 +1271,10 @@ def apply_act(data, uid, b, ctx):
         paid = data.setdefault("cityPaid", {}).setdefault(uid, [])
         if key in paid:
             return None
-        cap = round((e.get("coins") or 0) * (cfgv(data, "city.cap") or 100) / 100) if (e.get("pts") or 0) > 0 else 0
-        n = min(n, cap)
+        # Ліміту від власних балів немає. Лише захист від підробки: не більше, ніж повне місто дає за ці робочі дні
+        days = (imp.get("days") or {}).get(uid) if imp is not None and isinstance(imp.get("days"), dict) else 1
+        days = days if isinstance(days, int) and days > 0 else (1 if imp is None or not isinstance(imp.get("days"), dict) else 0)
+        n = min(n, days * city_day_max(data)) if (e.get("pts") or 0) > 0 else 0
         paid.append(key)
         del paid[:-20]
         st["coins"] = int(st.get("coins") or 0) + n
