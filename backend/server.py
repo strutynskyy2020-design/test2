@@ -21,12 +21,14 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 import asyncio
+import calendar
 import hashlib
 import hmac
 import json
 import logging
 import math
 import os
+import random
 import re
 import secrets
 import time
@@ -910,7 +912,9 @@ async def get_dept(request: Request):
     ctx = await dept_context(r[0])
     doc = ctx["doc"]
     version = (doc or {}).get("version", 0) if doc and doc.get("blob") else 0
-    if doc and doc.get("blob") and migrate_legacy(ctx):
+    moved = bool(doc and doc.get("blob")) and migrate_legacy(ctx)
+    ticked = bool(doc and doc.get("blob")) and auction_tick(ctx)
+    if moved or ticked:
         text = json.dumps(ctx["data"], ensure_ascii=False, separators=(",", ":"))
         t = now()
         d = await dept.find_one_and_update({"_id": "main", "version": version},
@@ -1041,6 +1045,153 @@ def add_request(data, uid, prize, source, note):
 
 
 THANKS_DAY = 5   # подяк за місто на день від однієї людини
+
+# ────────────────────────────────────────────────────────────────────────
+# Аукціон веде сервер (а не пристрій керівника, який може бути закритий):
+#   • лот закривається у свій час (closeDate + closeTime, за Києвом): лідер платить, запит на приз — керівнику;
+#     закриті лоти лишаються в results — гра показує їх з переможцем до кінця дня;
+#   • звичайні лоти (перерви, обмін) — з першим запитом після 00:00: auc.lots штук, до auc.close (16:00) того ж дня;
+#   • лоти команд («Місяць без змін…») — по одному на команду й приз за сезон, до auc.teamDay о auc.teamTime.
+# Виконується на кожному GET /api/dept і дії оператора (auction_tick), тож нічого не залежить від того, хто онлайн.
+# ────────────────────────────────────────────────────────────────────────
+REG_PRIZES = ("break20", "break30", "break45", "break60", "exchange")
+TEAM_PRIZES = ("fixed_dayoff", "no_late")
+LOT_START = {"break20": 50, "break30": 70, "break45": 100, "break60": 140, "exchange": 80, "fixed_dayoff": 150, "no_late": 150}
+HM_RE = re.compile(r"^\d\d:\d\d$")
+
+
+def hm_cfg(data, key, default):
+    v = str(cfgv(data, key) or "")
+    return v if HM_RE.match(v) else default
+
+
+def lot_close_time(data, lot):
+    t = str(lot.get("closeTime") or "")
+    return t if HM_RE.match(t) else hm_cfg(data, "schedule.close", "18:30")
+
+
+def prize_on(data, p):
+    v = cfgv(data, "auc.on." + p)
+    return v is None or bool(v)
+
+
+def int_cfg(data, key, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(cfgv(data, key) or default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def team_close_date(data, season):
+    y, m = int(season[:4]), int(season[5:7])
+    last = calendar.monthrange(y, m)[1]
+    return f"{season}-{int_cfg(data, 'auc.teamDay', 28, 1, last):02d}"
+
+
+def make_lot(data, au, prize, today, close_date, close_time, team=None):
+    nums = [int(str(x.get("id"))[1:]) for x in (au.get("lots") or []) + (au.get("results") or [])
+            if isinstance(x, dict) and str(x.get("id") or "")[1:].isdigit()]
+    seq = max([int(au.get("seq") or 100)] + [n + 1 for n in nums])   # seq — наступний вільний номер (як у гри)
+    au["seq"] = seq + 1
+    start = int_cfg(data, "auc.start." + prize, LOT_START[prize], 1, 100000)
+    lot = {"id": f"L{seq}", "prize": prize, "elite": prize in TEAM_PRIZES, "start": start, "price": start, "leader": None, "count": 0,
+           "myBid": 0, "bids": [], "bots": [], "openDate": today, "closeDate": close_date, "closeTime": close_time, "createdAt": ms()}
+    if team:
+        lot["team"] = team
+    return lot
+
+
+def close_lot(data, au, lot, names):
+    res = {"id": lot.get("id"), "prize": lot.get("prize"), "elite": bool(lot.get("elite")), "winner": None, "price": 0,
+           "count": int(lot.get("count") or 0), "myBid": 0, "closeDate": lot.get("closeDate"), "closeTime": lot.get("closeTime"),
+           "reqId": None, "refunded": False, "failed": False}
+    if lot.get("team"):
+        res["team"] = lot["team"]
+    ops = data.get("ops") or {}
+    leader = lot.get("leader") if lot.get("count") else None
+    if not leader or leader not in ops:
+        return res
+    st, price = ops[leader], int(lot.get("price") or 0)
+    if int(st.get("coins") or 0) < price:
+        res["failed"] = True
+        return res
+    st["coins"] = int(st.get("coins") or 0) - price
+    add_spent(st, "auction", price)
+    title = PRIZES.get(lot.get("prize"), ("", lot.get("prize")))[1]
+    req = add_request(data, leader, lot.get("prize"), "auction", f"Аукціон · {price} Point")
+    res.update({"winner": leader, "price": price, "reqId": req["id"]})
+    p = names.get(leader) or {}
+    who = short_name(p.get("name") or "")
+    add_feed(data, "🔨", f"{who} — виграш на аукціоні: «{title}» за {price} Point", team=p.get("team"), kind="auction", opId=leader,
+             act=f"Виграш на аукціоні: «{title}»", val=f"{price} Point")
+    add_mail(data, leader, "🏆", f"Ви виграли «{title}» за {price} Point. Запит — у керівника.", "Аукціон", "prizes")
+    prices = au.setdefault("prices", [])
+    prices.append({"p": lot.get("prize"), "v": price, "d": lot.get("closeDate")})
+    del prices[:-240]
+    return res
+
+
+def auction_tick(ctx) -> bool:
+    data = ctx.get("data")
+    if not isinstance(data, dict):
+        return False
+    today, hm = ctx["today"], ctx["hm"]
+    au = data.setdefault("modules", {}).setdefault("auction", {})
+    changed = False
+    if not au.get("v"):
+        au["v"] = 3          # версія стану аукціону в грі (без неї гра вважає стан старим і очищає)
+        au.setdefault("seeded", True)
+        changed = True
+    if not isinstance(au.get("lots"), list):
+        au["lots"] = []
+    if not isinstance(au.get("results"), list):
+        au["results"] = []
+    # 1. Закрити лоти, чий час настав
+    due = [x for x in au["lots"] if isinstance(x, dict) and (str(x.get("closeDate") or "") < today or (x.get("closeDate") == today and hm >= lot_close_time(data, x)))]
+    if due:
+        gone = {id(x) for x in due}
+        au["lots"] = [x for x in au["lots"] if id(x) not in gone]
+        names = {p["uid"]: p for p in ctx["roster"]}
+        for lot in sorted(due, key=lambda x: (str(x.get("closeDate") or ""), lot_close_time(data, x))):
+            au["results"].insert(0, close_lot(data, au, lot, names))
+        del au["results"][120:]
+        sync_reserved(data)
+        changed = True
+    # 2. Звичайні лоти на сьогодні — з першим запитом після 00:00 (після часу закриття вже не створюємо)
+    reg_t = hm_cfg(data, "auc.close", "16:00")
+    if au.get("regDay") != today:
+        au["regDay"] = today
+        changed = True
+        if hm < reg_t:
+            pool = [p for p in REG_PRIZES if prize_on(data, p)]
+            busy = {x.get("prize") for x in au["lots"] if not x.get("team")}
+            recent = {r.get("prize") for r in au["results"][:3]}
+            fresh = [p for p in pool if p not in busy and p not in recent]
+            rest = [p for p in pool if p not in busy and p in recent]
+            random.shuffle(fresh)
+            random.shuffle(rest)
+            for p in (fresh + rest)[:int_cfg(data, "auc.lots", 3, 1, 8)]:
+                au["lots"].append(make_lot(data, au, p, today, today, reg_t))
+    # 3. Лоти команд — раз на сезон (після закриття сезону на 1-ше число)
+    season = data.get("season")
+    if season and today[:7] == season:
+        close = team_close_date(data, season)
+        team_t = hm_cfg(data, "auc.teamTime", "16:00")
+        if today < close or (today == close and hm < team_t):
+            tm = au.get("teamMade")
+            if not isinstance(tm, dict) or tm.get("season") != season or not isinstance(tm.get("keys"), list):
+                tm = {"season": season, "keys": []}
+                au["teamMade"] = tm
+                changed = True
+            for t in ctx["teams"]:
+                for p in TEAM_PRIZES:
+                    key = f"{t['slot']}:{p}"
+                    if not prize_on(data, p) or key in tm["keys"]:
+                        continue
+                    tm["keys"].append(key)
+                    au["lots"].append(make_lot(data, au, p, today, close, team_t, team=t["slot"]))
+                    changed = True
+    return changed
 
 
 def spend_cat(reason) -> str:
@@ -1285,6 +1436,7 @@ async def dept_act(request: Request):
         doc, data = ctx["doc"], ctx["data"]
         if not data:
             return fail(409, "not_started", "Відділ ще не запущено")
+        auction_tick(ctx)
         err = apply_act(data, u["id"], b, ctx)
         if err:
             return fail(400, "rejected", err)

@@ -19,8 +19,10 @@
    • Резерв (Colony.setReserved) = сума лідируючих ставок — і в мене, і в ботів.
      Перебили — Point одразу знову вільні.
    • Лот закривається у свій час: лідер платить (Colony.spendCoins), запит на приз іде керівнику
-     (Colony.requestPrize, source 'auction'). Відхилив — Point повертаються. У спільному відділі
-     лоти закриває пристрій керівника чи адміна (перевірка раз на 30 с), а 'day:end' — запасний варіант.
+     (Colony.requestPrize, source 'auction'). Відхилив — Point повертаються. Закриті сьогодні лоти
+     лишаються на вітрині з переможцем до 00:00, тоді — нові.
+   • Спільний відділ: лоти створює й закриває СЕРВЕР (auction_tick у server.py) — гра лише показує.
+     Демо: усе тут (нові лоти — 'day:changed', закриття — 'day:end').
    • «Купити зараз»: +10 хв (100 Point) і +15 хв (140 Point), раз на тиждень.
    • Боти — інші оператори з допуском; ставлять зі СВОГО балансу (≤ 35%, для еліти ≤ 60%).
    • Щоранку — нові лоти; у «Підсумок дня» — короткі рядки: перебили / виграли / доступ / еліта.
@@ -100,6 +102,7 @@
   function isDue(l, date, hm) { return l.closeDate < date || (l.closeDate === date && hm >= lotTime(l)); }
   // Спільний відділ: лот уже закрився за часом, але пристрій керівника ще не підбив підсумки
   function closedNow(l) { if (!deptMode()) return false; const k = kyivNow(); return isDue(l, k.date, k.hm); }
+  function auToday() { return deptMode() ? kyivNow().date : C.today(); }
   // Лоти, які бачу я: звичайні + лоти моєї команди
   function shownLots() { return D.lots.filter(function (l) { return !l.team || l.team === C.MY_TEAM; }); }
   const TIME_OPTS = (function () {
@@ -290,7 +293,7 @@
     const elite = C.isElite('me');
     const rank = C.rankOf('me');
     return {
-      today: C.today(), acc: C.access('me'), elite: elite, rank: rank,
+      today: auToday(), acc: C.access('me'), elite: elite, rank: rank,
       early: !elite && rank > 0 && rank <= C.ECON.ELITE_TOP, // перші дні сезону: діє топ-10 минулого
       gap: elite ? 0 : C.eliteGap('me'),
       avail: Math.max(0, C.available('me')),
@@ -485,9 +488,11 @@
     scheduleReaction(lot);
     return { ok: true, amount: amount, lot: lot };
   }
+  // Моя покупка: у спільному відділі в кожної є who (хто купив); у демо старі записи без who — мої
+  function myBuy(b) { return b.who ? b.who === 'me' : !deptMode(); }
   function boughtThisWeek(prizeId) {
     const wk = weekStart(C.today());
-    const mine = function (b) { return (!b.who || b.who === 'me') && b.prize === prizeId && !b.refunded && weekStart(b.date) === wk; };
+    const mine = function (b) { return myBuy(b) && b.prize === prizeId && !b.refunded && weekStart(b.date) === wk; };
     const n = D.buys.filter(mine).length;
     return n >= RULES.buyWeek ? D.buys.find(mine) || true : null;
   }
@@ -662,6 +667,7 @@
   }
   // Спільний відділ (керівник / адмін): закрити лоти, чий час настав. Раз на 30 с
   function autoClose() {
+    if (deptMode()) return;   // спільний відділ: лоти закриває сервер (кожне оновлення стану)
     if (!D || !deptMode() || !sharedWriter()) return;
     const k = kyivNow();
     if (!D.lots.some(function (l) { return isDue(l, k.date, k.hm); })) return;
@@ -936,7 +942,7 @@
     C.requests({ opId: 'me' }).forEach(function (r) { reqs[r.id] = r; });
     const list = [];
     D.results.forEach(function (r) { if (r.winner === 'me') list.push({ prize: r.prize, price: r.price, date: r.closeDate, req: reqs[r.reqId] || null, refunded: r.refunded, buy: false }); });
-    D.buys.forEach(function (b) { list.push({ prize: b.prize, price: b.price, date: b.date, req: reqs[b.reqId] || null, refunded: b.refunded, buy: true }); });
+    D.buys.forEach(function (b) { if (myBuy(b)) list.push({ prize: b.prize, price: b.price, date: b.date, req: reqs[b.reqId] || null, refunded: b.refunded, buy: true }); });
     return list.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
   }
   // «Мої ставки»: лічильники-чипи (лідер / перебили / призи)
@@ -1083,6 +1089,34 @@
     shownLots().forEach(function (l) { if (!l.elite && l.count >= 3 && (!best || l.count > best.count)) best = l; });
     return best ? best.id : null;
   }
+  function filterKind(prizeId, elite, filter) {
+    if (filter === 'breaks') return prize(prizeId).kind === 'break';
+    if (filter === 'exchange') return prize(prizeId).kind === 'exchange';
+    if (filter === 'elite') return !!elite;
+    return true;
+  }
+  // Лоти, що закрилися сьогодні (звичайні + моєї команди): лишаються на вітрині з переможцем до 00:00
+  function doneToday(x, filter) {
+    if (filter === 'my') return [];
+    return D.results.filter(function (r) {
+      return r.closeDate === x.today && (!r.team || r.team === C.MY_TEAM) && filterKind(r.prize, r.elite, filter);
+    });
+  }
+  function doneCard(r) {
+    const name = shortName(r.prize);
+    const mine = r.winner === 'me';
+    const line = r.winner ? ava(r.winner, 22) + lineTxt(mine ? 'Ви виграли' : who(r.winner).short) : lineTxt('Ставок не було');
+    return card({
+      id: 'res:' + r.id, prize: r.prize, locked: false, done: true,
+      cls: ' is-done is-closed' + (r.elite ? ' is-elite' : '') + (mine ? ' is-lead' : ''),
+      tl: '<span class="g-timer au-timer is-done">' + UI.icon('check', 13) + '<span>Завершено' + (r.closeTime ? ' о ' + esc(r.closeTime) : '') + '</span></span>',
+      tr: '',
+      name: name, line: line, lineCls: mine ? 'is-lead' : r.winner ? '' : 'is-none',
+      priceLbl: r.winner ? 'виграш' : 'старт', price: r.winner ? r.price : ltype(r.prize).start,
+      cta: mine ? UI.icon('trophy', 16) + 'Ваш приз' : UI.icon('check', 16) + 'Завершено',
+      ctaCls: 'au-cta-done', ctaAria: 'Лот завершено: ' + name,
+    });
+  }
   function lotsFor(filter) {
     const lots = shownLots().sort(byClose);
     if (filter === 'breaks') return lots.filter(function (l) { return prize(l.prize).kind === 'break'; });
@@ -1122,12 +1156,16 @@
     const hero = heroLot(x);
     const lots = lotsFor(f).filter(function (l) { return !hero || l.id !== hero.id; });
     const buys = f === 'all' || f === 'breaks' ? BUY_NOW : [];
+    const done = doneToday(x, f);
     let html = '';
     if (hero) html += heroHtml(hero, x);
     if (lots.length) {
-      if (buys.length) html += secHead(hero ? 'Інші лоти' : 'Лоти', String(lots.length));
+      if (buys.length || done.length) html += secHead(hero ? 'Інші лоти' : 'Лоти', String(lots.length));
       html += '<div class="au-grid">' + lots.map(function (l) { return lotCard(l, x); }).join('') + '</div>';
-    } else if (!hero) {
+    }
+    if (done.length) {
+      html += secHead('Завершені сьогодні', 'нові — о 00:00') + '<div class="au-grid">' + done.map(doneCard).join('') + '</div>';
+    } else if (!lots.length && !hero) {
       if (f === 'my') html += emptyHtml(UI.icon('gavel', 40), 'Ставок ще немає', { label: 'До лотів', attr: 'data-au-filter="all"' });
       else if (!buys.length) html += emptyHtml(UI.icon('gift', 40), 'Таких лотів зараз немає', { label: 'Усі лоти', attr: 'data-au-filter="all"' });
     }
@@ -1212,7 +1250,15 @@
     let n;
     if ((n = t.closest('[data-au-filter]'))) { setFilter(n.dataset.auFilter); return; }
     if ((n = t.closest('[data-au-act="wallet"]'))) { if (C.openWallet) C.openWallet(); return; }
-    if ((n = t.closest('[data-au-open]'))) openSheet(n.dataset.auOpen);
+    if ((n = t.closest('[data-au-open]'))) {
+      const id = n.dataset.auOpen;
+      if (id.indexOf('res:') === 0) {
+        const r = D.results.find(function (x) { return 'res:' + x.id === id; });
+        if (r) V.toast(r.winner ? '«' + esc(shortName(r.prize)) + '» — ' + (r.winner === 'me' ? 'ваш приз' : 'переможець ' + esc(who(r.winner).short)) + ' за ' + P(r.price) + '. Нові лоти — о 00:00.' : '«' + esc(shortName(r.prize)) + '» закрився без ставок. Нові лоти — о 00:00.', 'info', 3500);
+        return;
+      }
+      openSheet(id);
+    }
   }
   // Кнопки в тостах (тости живуть поза вкладкою)
   document.addEventListener('click', function (e) {
@@ -1579,21 +1625,21 @@
   C.on('requests', function () { if (D) checkRefunds(); });
   // Кінець дня (18:30): запасне закриття. Спільний відділ, сьогодні — лише лоти, чий час уже настав (адмін міг посунути на пізніше)
   C.on('day:end', function (e) {
-    if (!D) return;
+    if (!D || deptMode()) return;   // спільний відділ: закриває сервер
     const date = e.date || C.today();
     const k = deptMode() ? kyivNow() : null;
     closeLots(date, false, k && k.date === date ? k.hm : '24:00');
     C.save();
   });
   C.on('season:start', function () {
-    if (!D || !sharedWriter()) return;
+    if (!D || !sharedWriter() || deptMode()) return;   // спільний відділ: лоти команд створює сервер
     ensureTeamLots(qualCache(), null);
     C.save();
   });
   C.on('day:changed', function () {
     if (!D) return;
     const Q = qualCache();
-    topUp(Q);
+    if (!deptMode()) topUp(Q);   // спільний відділ: нові лоти створює сервер
     const out = outbidIn(burst('morning'));
     syncReserves();
     checkStatus('toast');
@@ -1697,6 +1743,7 @@
       const mods = C.state.modules;
       if (!mods.auction || typeof mods.auction !== 'object' || Array.isArray(mods.auction)) mods.auction = defaults();
       D = mods.auction;
+      if (!D.v && Array.isArray(D.lots)) D.v = VERSION;   // стан, створений сервером, — не старий
       const v = num(D.v);
       if (!(v >= 1 && v <= VERSION)) { Object.keys(D).forEach(function (k) { delete D[k]; }); Object.assign(D, defaults()); }
       const migrated = num(D.v) < VERSION;
@@ -1705,7 +1752,8 @@
       Object.keys(base).forEach(function (k) { if (!(k in D)) D[k] = base[k]; });
       D.v = VERSION;
       normalize(migrated);
-      if (!sharedWriter()) { /* оператор у спільному відділі: лоти створює й закриває керівник */ }
+      if (!sharedWriter()) { /* оператор у спільному відділі: лоти створює й закриває сервер */ }
+      else if (deptMode()) { D.seeded = true; }   // спільний відділ: жодних демо-лотів, лоти веде сервер
       else if (!D.seeded) { seed(); D.seeded = true; }
       else {
         if (fromV1 && !D.prices.length) {
@@ -1781,7 +1829,10 @@
         V.toast('✅ «' + esc(shortName(lot.prize)) + '» закриється ' + esc(closeLong(lot)), 'success');
         row.querySelector('small').textContent = (lot.count ? 'Ставка ' + P(lot.price) + ' · ' + who(lot.leader).short : 'Ставок ще немає') + ' · посунуто вручну';
         autoClose();
-        if (!findLot(lot.id)) { row.remove(); V.toast('Час уже настав — лот закрито й підбито підсумки', 'info', 4000); }
+        if (deptMode()) {
+          // сервер закриє лот, щойно настане час (з наступним оновленням стану)
+          if (closedNow(lot)) setTimeout(function () { if (C.cloud && C.cloud.refresh) C.cloud.refresh(); }, 2500);
+        } else if (!findLot(lot.id)) { row.remove(); V.toast('Час уже настав — лот закрито й підбито підсумки', 'info', 4000); }
       };
     });
   }
